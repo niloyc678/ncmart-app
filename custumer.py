@@ -69,6 +69,23 @@ def post_live_data(payload):
     except Exception:
         return False
 
+# Auto-deduct stock from Google Sheet Products tab (Column 7 = Stock)
+def deduct_product_stocks(ordered_items_dict):
+    fresh_products = fetch_sheet_fresh("Products")
+    fresh_map = {str(p.get("ID")): p for p in fresh_products}
+    for pid, bought_qty in ordered_items_dict.items():
+        if pid in fresh_map:
+            prod = fresh_map[pid]
+            cur_stock = int(float(prod.get("Stock", 0)))
+            new_stock = max(0, cur_stock - int(bought_qty))
+            post_live_data({
+                "sheet": "Products",
+                "action": "updateCell",
+                "rowIndex": prod["_rowIndex"],
+                "colIndex": 7,
+                "value": str(new_stock)
+            })
+
 # 3. Persistent Login & State
 if "cust_user" not in st.session_state:
     st.session_state.cust_user = st.query_params.get("user")
@@ -99,7 +116,6 @@ all_payments = [pm for pm in data_map["PaymentMethods"] if pm.get("Status") == "
 # --- SAME-PAGE POP-UP MODAL WINDOW FOR CART & DIRECT ORDER ---
 @st.dialog("🛍️ NcMart Checkout & Order Window", width="large")
 def open_checkout_modal(mode="cart"):
-    # Determine items to checkout (Direct Order Now vs Shopping Cart)
     if mode == "direct" and st.session_state.direct_order_item:
         d_pid = st.session_state.direct_order_item["pid"]
         d_qty = st.session_state.direct_order_item["qty"]
@@ -122,6 +138,7 @@ def open_checkout_modal(mode="cart"):
         for pid, qty in list(active_items.items()):
             if pid in product_map:
                 item = product_map[pid]
+                max_stock = int(float(item.get("Stock", 0)))
                 p_region = str(item.get("PaymentCountry", "Default"))
                 if p_region and p_region != "Default" and p_region != "None":
                     target_country = p_region
@@ -145,7 +162,7 @@ def open_checkout_modal(mode="cart"):
                             del st.session_state.cart[pid]
                     st.rerun()
                 r4.write(f"**{qty}**")
-                if r5.button("➕", key=f"dlg_p_{mode}_{pid}"):
+                if r5.button("➕", key=f"dlg_p_{mode}_{pid}", disabled=(qty >= max_stock)):
                     if mode == "direct":
                         st.session_state.direct_order_item["qty"] += 1
                     else:
@@ -182,7 +199,8 @@ def open_checkout_modal(mode="cart"):
                     st.error("⚠️ Please fill in all required fields!")
                 else:
                     seller_groups = {}
-                    for p, q in active_items.items():
+                    ordered_qty_snapshot = dict(active_items)
+                    for p, q in ordered_qty_snapshot.items():
                         if p in product_map:
                             prod = product_map[p]
                             s_name = str(prod.get("Seller", "NcMart"))
@@ -209,23 +227,25 @@ def open_checkout_modal(mode="cart"):
                         for s_id, o_info in seller_orders.items():
                             row_data = [o_info["order_id"], cust_tag, c_phone, c_city, c_addr, o_info["items_str"], o_info["total"], "Cash on Delivery (COD)", "Pending", time_now, s_id]
                             post_live_data({"sheet": "Orders", "action": "add", "row": row_data})
+                        # Deduct stock immediately from Google Sheet
+                        deduct_product_stocks(ordered_qty_snapshot)
                         if mode == "direct":
                             st.session_state.direct_order_item = None
                         else:
                             st.session_state.cart = {}
                         st.balloons()
-                        st.success("🎉 **COD Order Placed!** Waiting for Seller confirmation.")
+                        st.success("🎉 **COD Order Placed & Stock Updated!** Waiting for Seller confirmation.")
                         time.sleep(1.5)
                         st.rerun()
                     else:
                         st.session_state.pending_payment_order = {
                             "gateway_info": gateway_map[pay_m], "grand_total": grand_total, "cust_tag": cust_tag,
                             "phone": c_phone, "city": c_city, "addr": c_addr, "time": time_now, "seller_orders": seller_orders,
-                            "mode": mode
+                            "mode": mode, "ordered_qty": ordered_qty_snapshot
                         }
                         st.rerun()
 
-# 5. Top Navigation Bar (Clickable Cart Icon Opens Pop-up Window!)
+# 5. Top Navigation Bar
 total_items = sum(st.session_state.cart.values())
 col_logo, col_search, col_auth, col_cart, col_ref = st.columns([2, 3.8, 1.8, 1.4, 0.6])
 
@@ -301,7 +321,7 @@ if st.session_state.show_auth and not st.session_state.cust_user:
                                 if post_live_data({"sheet": "Users", "action": "add", "row": [r_user, r_pass, "Customer", r_name, "Active"]}):
                                     st.success("🎉 Registration Successful! Switch to Login tab.")
 
-# 7. DIGITAL PAYMENT GATEWAY PAGE (WITH 5-MINUTE REAL-TIME SMS TRX MATCHING)
+# 7. DIGITAL PAYMENT GATEWAY PAGE (WITH 5-MINUTE REAL-TIME SMS TRX MATCHING & STOCK DEDUCTION)
 if st.session_state.pending_payment_order is not None:
     p_data = st.session_state.pending_payment_order
     pm_info = p_data["gateway_info"]
@@ -368,13 +388,16 @@ if st.session_state.pending_payment_order is not None:
                         ]
                         post_live_data({"sheet": "Orders", "action": "add", "row": row_data})
                     
+                    # Deduct stock immediately from Google Sheet
+                    deduct_product_stocks(p_data.get("ordered_qty", {}))
+                    
                     if p_data.get("mode") == "direct":
                         st.session_state.direct_order_item = None
                     else:
                         st.session_state.cart = {}
                     st.session_state.pending_payment_order = None
                     st.balloons()
-                    st.success("🎉 **Payment Verified & Order Automatically Confirmed!** Seller has been notified.")
+                    st.success("🎉 **Payment Verified, Order Confirmed & Stock Updated!** Seller has been notified.")
                     time.sleep(2)
                     st.rerun()
                 else:
@@ -428,7 +451,13 @@ with store_tab:
                     else:
                         st.write("🖼️ No Image")
                     st.markdown(f"**{product.get('Name')}**")
-                    st.caption(f"🏪 {product.get('Seller')} | Stock: {product.get('Stock')}")
+                    
+                    avail_stock = int(float(product.get("Stock", 0)))
+                    if avail_stock > 0:
+                        st.caption(f"🏪 {product.get('Seller')} | Stock: **{avail_stock}**")
+                    else:
+                        st.caption(f"🏪 {product.get('Seller')} | **🚫 Out of Stock**")
+                        
                     old_p = float(product.get("OldPrice", 0))
                     new_p = float(product.get("Price", 0))
                     st.markdown(f'<div class="price-tag">{CURRENCY} {new_p:,.0f}</div>', unsafe_allow_html=True)
@@ -439,16 +468,20 @@ with store_tab:
                         st.write(product.get("Desc"))
                     
                     pid = str(product.get("ID"))
-                    # Side-by-side compact Add to Cart & Direct Order Now buttons
-                    b_cart, b_now = st.columns(2)
-                    with b_cart:
-                        if st.button("🛒 Cart", key=f"add_{pid}", use_container_width=True):
-                            st.session_state.cart[pid] = st.session_state.cart.get(pid, 0) + 1
-                            st.rerun()
-                    with b_now:
-                        if st.button("⚡ Order Now", type="primary", key=f"now_{pid}", use_container_width=True):
-                            st.session_state.direct_order_item = {"pid": pid, "qty": 1}
-                            open_checkout_modal("direct")
+                    cur_in_cart = st.session_state.cart.get(pid, 0)
+                    
+                    if avail_stock <= 0:
+                        st.button("🚫 Out of Stock", disabled=True, key=f"oos_{pid}", use_container_width=True)
+                    else:
+                        b_cart, b_now = st.columns(2)
+                        with b_cart:
+                            if st.button("🛒 Cart", key=f"add_{pid}", disabled=(cur_in_cart >= avail_stock), use_container_width=True):
+                                st.session_state.cart[pid] = cur_in_cart + 1
+                                st.rerun()
+                        with b_now:
+                            if st.button("⚡ Order Now", type="primary", key=f"now_{pid}", use_container_width=True):
+                                st.session_state.direct_order_item = {"pid": pid, "qty": 1}
+                                open_checkout_modal("direct")
 
 # 9. Customer Order Tracking Tab
 if order_tab is not None:
