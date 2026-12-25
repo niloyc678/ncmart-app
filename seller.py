@@ -13,27 +13,9 @@ st.set_page_config(page_title="NcMart Seller Center - Shop Portal", page_icon="ð
 # 2. Tomar Exact Google Sheet API URL Ekhane Boshao
 API_URL = "https://script.google.com/macros/s/AKfycbwXCDIDws3oi5DOGNidoZYqUVlOt2r9hMc82eiMvTcakJVVqJl3wdr_OTMv5xMhLIXY/exec"
 
-# Daraz Pro Seller Center CSS
-st.markdown("""
-<style>
-    .daraz-nav {
-        background: linear-gradient(90deg, #F85606 0%, #FF6B1A 100%);
-        padding: 14px 22px;
-        border-radius: 10px;
-        color: white;
-        margin-bottom: 12px;
-        box-shadow: 0 4px 12px rgba(248, 86, 6, 0.25);
-    }
-    .daraz-nav h2 { color: white !important; margin: 0 !important; font-size: 1.5rem !important; }
-    .daraz-nav p { color: #FFF3EC !important; margin: 2px 0 0 0 !important; font-size: 0.85rem !important; }
-    .stButton > button { border-radius: 6px !important; font-weight: 600 !important; }
-    @media (max-width: 768px) {
-        .block-container { padding: 1rem 0.7rem !important; }
-        div[data-testid="column"] { width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important; }
-        .stButton > button { width: 100% !important; min-height: 44px !important; }
-    }
-</style>
-""", unsafe_allow_html=True)
+# 3. Load Shared Daraz Pro CSS from style.css (Hides Fork, GitHub icon & 3-dot menu)
+with open("style.css") as f:
+    st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
 
 # 100ms Instant Cache (Zero auto-reload!)
 @st.cache_data(ttl=60, show_spinner=False)

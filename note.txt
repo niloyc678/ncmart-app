@@ -1,11 +1,11 @@
-google verification
-<meta name="google-site-verification" content="jAL36Tff4UQJWZK_f2QV3fj5Fj3aaYgAgosmMs9HzDo" />
+# Google Search Verification Meta Tag
+st.markdown('<meta name="google-site-verification" content="jAL36Tff4UQJWZK_f2QV3fj5Fj3aaYgAgosmMs9HzDo" />', unsafe_allow_html=True)
 
 sheet verification
 https://script.google.com/macros/s/AKfycbwXCDIDws3oi5DOGNidoZYqUVlOt2r9hMc82eiMvTcakJVVqJl3wdr_OTMv5xMhLIXY/exec
 
 commit code 
-git add . && git commit -m "100ms instant cache and auto-sync across all 4 sites" && git push
+git add . && git commit -m "update" && git push
 
 
 github and website link
