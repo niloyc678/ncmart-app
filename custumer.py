@@ -227,7 +227,6 @@ def open_checkout_modal(mode="cart"):
                         for s_id, o_info in seller_orders.items():
                             row_data = [o_info["order_id"], cust_tag, c_phone, c_city, c_addr, o_info["items_str"], o_info["total"], "Cash on Delivery (COD)", "Pending", time_now, s_id]
                             post_live_data({"sheet": "Orders", "action": "add", "row": row_data})
-                        # Deduct stock immediately from Google Sheet
                         deduct_product_stocks(ordered_qty_snapshot)
                         if mode == "direct":
                             st.session_state.direct_order_item = None
@@ -239,8 +238,15 @@ def open_checkout_modal(mode="cart"):
                         st.rerun()
                     else:
                         st.session_state.pending_payment_order = {
-                            "gateway_info": gateway_map[pay_m], "grand_total": grand_total, "cust_tag": cust_tag,
-                            "phone": c_phone, "city": c_city, "addr": c_addr, "time": time_now, "seller_orders": seller_orders,
+                            "gateway_info": gateway_map[pay_m],
+                            "grand_total": float(grand_total),
+                            "paid_so_far": 0.0,
+                            "verified_trxs": [],
+                            "pay_alert_msg": "",
+                            "pay_alert_type": "",
+                            "cust_tag": cust_tag,
+                            "phone": c_phone, "city": c_city, "addr": c_addr, "time": time_now,
+                            "seller_orders": seller_orders,
                             "mode": mode, "ordered_qty": ordered_qty_snapshot
                         }
                         st.rerun()
@@ -321,11 +327,22 @@ if st.session_state.show_auth and not st.session_state.cust_user:
                                 if post_live_data({"sheet": "Users", "action": "add", "row": [r_user, r_pass, "Customer", r_name, "Active"]}):
                                     st.success("🎉 Registration Successful! Switch to Login tab.")
 
-# 7. DIGITAL PAYMENT GATEWAY PAGE (WITH 5-MINUTE REAL-TIME SMS TRX MATCHING & STOCK DEDUCTION)
+# 7. DIGITAL PAYMENT GATEWAY PAGE (EXACT AMOUNT MATCH, PARTIAL DUE BOX & OVERPAYMENT BLOCK)
 if st.session_state.pending_payment_order is not None:
     p_data = st.session_state.pending_payment_order
     pm_info = p_data["gateway_info"]
-    st.markdown(f'<div class="daraz-banner"><h3>💳 Pay via {pm_info["MethodName"]} ({pm_info["Country"]})</h3><p>Total Payable Amount: <b>{CURRENCY} {p_data["grand_total"]:,.0f}</b> | Official NcMart Receiving Account</p></div>', unsafe_allow_html=True)
+    paid_so_far = float(p_data.get("paid_so_far", 0.0))
+    remaining_due = float(p_data["grand_total"]) - paid_so_far
+
+    st.markdown(f'<div class="daraz-banner"><h3>💳 Pay via {pm_info["MethodName"]} ({pm_info["Country"]})</h3><p>Order Total: <b>{CURRENCY} {p_data["grand_total"]:,.0f}</b> | Paid: <b>{CURRENCY} {paid_so_far:,.0f}</b> | Remaining Due: <b>{CURRENCY} {remaining_due:,.0f}</b></p></div>', unsafe_allow_html=True)
+
+    # Show persistent alert if previous payment was partial or overpaid
+    if p_data.get("pay_alert_msg"):
+        if p_data.get("pay_alert_type") == "partial":
+            st.warning(p_data["pay_alert_msg"])
+        elif p_data.get("pay_alert_type") == "overpaid":
+            st.error(p_data["pay_alert_msg"])
+
     pay_c1, pay_c2 = st.columns([1.5, 2.5])
     with pay_c1:
         qr_link = str(pm_info.get("QR_Image", ""))
@@ -334,11 +351,24 @@ if st.session_state.pending_payment_order is not None:
         else:
             st.warning("📷 No QR Image uploaded for this method.")
         st.success(f"**Receiving Account / Bank Details:**\n\n{pm_info['AccountDetails']}")
+        if len(p_data.get("verified_trxs", [])) > 0:
+            st.info(f"✅ **Verified Trx so far:** {', '.join(p_data['verified_trxs'])}")
+
     with pay_c2:
-        st.subheader("Complete Payment & Verify Transaction")
-        st.write(f"1. Send exactly **{CURRENCY} {p_data['grand_total']:,.0f}** to the NcMart account shown on the left.")
-        st.write("2. Enter your **Transaction ID / UTR / Reference Number** below (Verification takes **3 to 5 minutes**):")
-        trx_code = st.text_input("Transaction ID / UTR / Reference Code *", placeholder="e.g., 0A9B8C7D6E", key="trx_input_box")
+        if paid_so_far > 0:
+            st.subheader(f"Pay Remaining Due: {CURRENCY} {remaining_due:,.0f}")
+            st.write(f"1. Send the remaining **{CURRENCY} {remaining_due:,.0f}** to the NcMart account shown on the left.")
+            st.write(f"2. Enter the **New Transaction ID** for **{CURRENCY} {remaining_due:,.0f}** below:")
+        else:
+            st.subheader("Complete Payment & Verify Transaction")
+            st.write(f"1. Send exactly **{CURRENCY} {remaining_due:,.0f}** to the NcMart account shown on the left.")
+            st.write("2. Enter your **Transaction ID / UTR / Reference Number** below (Verification takes **3 to 5 minutes**):")
+
+        trx_code = st.text_input(
+            f"Enter Trx ID for {CURRENCY} {remaining_due:,.0f} *",
+            placeholder="e.g., 0A9B8C7D6E",
+            key=f"trx_input_box_{len(p_data.get('verified_trxs', []))}"
+        )
         b_pay1, b_pay2 = st.columns(2)
         
         if b_pay1.button("✅ Verify Payment & Confirm Order", type="primary", use_container_width=True):
@@ -362,12 +392,9 @@ if st.session_state.pending_payment_order is not None:
                     for tx in all_trx:
                         db_trx = str(tx.get("TrxID", "")).strip().upper()
                         db_status = str(tx.get("Status", "")).strip()
-                        db_amt = float(tx.get("Amount", 0)) if str(tx.get("Amount", "0")).replace('.','',1).isdigit() else 0
-                        
                         if db_trx == clean_input and db_status == "Unused":
-                            if db_amt == 0 or abs(db_amt - float(p_data["grand_total"])) < 1:
-                                matched_row = tx
-                                break
+                            matched_row = tx
+                            break
                     
                     if matched_row is not None:
                         break
@@ -376,30 +403,62 @@ if st.session_state.pending_payment_order is not None:
                 
                 prog_bar.empty()
                 if matched_row is not None:
-                    first_order_id = list(p_data["seller_orders"].values())[0]["order_id"]
-                    post_live_data({"sheet": "Transactions", "action": "updateCell", "rowIndex": matched_row["_rowIndex"], "colIndex": 4, "value": "Used"})
-                    post_live_data({"sheet": "Transactions", "action": "updateCell", "rowIndex": matched_row["_rowIndex"], "colIndex": 5, "value": first_order_id})
-                    
-                    for seller_id, order_info in p_data["seller_orders"].items():
-                        row_data = [
-                            order_info["order_id"], p_data["cust_tag"], p_data["phone"], p_data["city"], p_data["addr"],
-                            order_info["items_str"], order_info["total"], f"{pm_info['MethodName']} (Paid | Trx: {clean_input})",
-                            "Confirmed", p_data["time"], seller_id
-                        ]
-                        post_live_data({"sheet": "Orders", "action": "add", "row": row_data})
-                    
-                    # Deduct stock immediately from Google Sheet
-                    deduct_product_stocks(p_data.get("ordered_qty", {}))
-                    
-                    if p_data.get("mode") == "direct":
-                        st.session_state.direct_order_item = None
+                    raw_amt = str(matched_row.get("Amount", "0")).strip()
+                    db_amt = float(raw_amt) if raw_amt.replace('.', '', 1).isdigit() else 0.0
+                    # If Master saved 0 (Any), treat as exact remaining due
+                    actual_paid = remaining_due if db_amt == 0 else db_amt
+
+                    # CASE A: OVERPAYMENT (Paid > Remaining Due)
+                    if actual_paid > remaining_due + 0.01:
+                        p_data["pay_alert_msg"] = f"❌ Your Trx amount ({CURRENCY} {actual_paid:,.0f}) does not match the payable amount ({CURRENCY} {remaining_due:,.0f}). Please contact Customer Care!"
+                        p_data["pay_alert_type"] = "overpaid"
+                        st.session_state.pending_payment_order = p_data
+                        st.rerun()
+
+                    # CASE B: PARTIAL PAYMENT (Paid < Remaining Due)
+                    elif actual_paid < remaining_due - 0.01:
+                        first_order_id = list(p_data["seller_orders"].values())[0]["order_id"]
+                        # Mark this partial Trx ID as Used
+                        post_live_data({"sheet": "Transactions", "action": "updateCell", "rowIndex": matched_row["_rowIndex"], "colIndex": 4, "value": "Used"})
+                        post_live_data({"sheet": "Transactions", "action": "updateCell", "rowIndex": matched_row["_rowIndex"], "colIndex": 5, "value": f"{first_order_id} (Partial)"})
+                        
+                        new_paid_total = paid_so_far + actual_paid
+                        new_due = float(p_data["grand_total"]) - new_paid_total
+                        p_data["paid_so_far"] = new_paid_total
+                        p_data["verified_trxs"].append(f"{clean_input} ({CURRENCY} {actual_paid:,.0f})")
+                        p_data["pay_alert_msg"] = f"⚠️ You paid {CURRENCY} {new_paid_total:,.0f}. Remaining due is {CURRENCY} {new_due:,.0f}. Please pay the remaining {CURRENCY} {new_due:,.0f} and enter the new Trx ID below!"
+                        p_data["pay_alert_type"] = "partial"
+                        st.session_state.pending_payment_order = p_data
+                        st.rerun()
+
+                    # CASE C: EXACT PAYMENT MATCH (Paid == Remaining Due)
                     else:
-                        st.session_state.cart = {}
-                    st.session_state.pending_payment_order = None
-                    st.balloons()
-                    st.success("🎉 **Payment Verified, Order Confirmed & Stock Updated!** Seller has been notified.")
-                    time.sleep(2)
-                    st.rerun()
+                        first_order_id = list(p_data["seller_orders"].values())[0]["order_id"]
+                        post_live_data({"sheet": "Transactions", "action": "updateCell", "rowIndex": matched_row["_rowIndex"], "colIndex": 4, "value": "Used"})
+                        post_live_data({"sheet": "Transactions", "action": "updateCell", "rowIndex": matched_row["_rowIndex"], "colIndex": 5, "value": first_order_id})
+                        
+                        all_trxs_list = p_data.get("verified_trxs", []) + [f"{clean_input} ({CURRENCY} {actual_paid:,.0f})"]
+                        trx_summary = " + ".join(all_trxs_list)
+                        
+                        for seller_id, order_info in p_data["seller_orders"].items():
+                            row_data = [
+                                order_info["order_id"], p_data["cust_tag"], p_data["phone"], p_data["city"], p_data["addr"],
+                                order_info["items_str"], order_info["total"], f"{pm_info['MethodName']} (Paid | Trx: {trx_summary})",
+                                "Confirmed", p_data["time"], seller_id
+                            ]
+                            post_live_data({"sheet": "Orders", "action": "add", "row": row_data})
+                        
+                        deduct_product_stocks(p_data.get("ordered_qty", {}))
+                        
+                        if p_data.get("mode") == "direct":
+                            st.session_state.direct_order_item = None
+                        else:
+                            st.session_state.cart = {}
+                        st.session_state.pending_payment_order = None
+                        st.balloons()
+                        st.success("🎉 **Full Payment Verified, Order Confirmed & Stock Updated!** Seller has been notified.")
+                        time.sleep(2)
+                        st.rerun()
                 else:
                     status_box.error(f"❌ **Invalid Trx ID (`{clean_input}`) or Verification Timeout!** No matching payment found within 5 minutes.")
                     
