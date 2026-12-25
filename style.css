@@ -1,0 +1,39 @@
+/* Hide Streamlit Top-Right Fork, GitHub Icon, 3-dot Menu & Footer */
+header[data-testid="stHeader"] { display: none !important; }
+#MainMenu { visibility: hidden !important; }
+footer { visibility: hidden !important; }
+.stDeployButton { display: none !important; }
+div[data-testid="stToolbar"] { display: none !important; }
+div[data-testid="stDecoration"] { display: none !important; }
+
+/* Daraz Pro Orange Navigation & Banner */
+.daraz-nav, .daraz-banner {
+    background: linear-gradient(90deg, #F85606 0%, #FF6B1A 100%);
+    padding: 15px 22px;
+    border-radius: 10px;
+    color: white;
+    margin-bottom: 14px;
+    box-shadow: 0 4px 12px rgba(248, 86, 6, 0.25);
+}
+.daraz-nav h2, .daraz-banner h3 { color: white !important; margin: 0 !important; font-size: 1.35rem !important; }
+.daraz-nav p, .daraz-banner p { color: #FFF3EC !important; margin: 4px 0 0 0 !important; font-size: 0.88rem !important; }
+
+/* Product Price, Discount Badge & Buttons */
+.price-tag { color: #F85606; font-size: 1.35rem; font-weight: 800; margin: 4px 0; }
+.disc-badge { background-color: #FFF0E8; color: #F85606; padding: 2px 6px; border-radius: 4px; font-weight: 700; font-size: 0.8rem; }
+.stButton > button { border-radius: 6px !important; font-weight: 600 !important; padding: 0.35rem 0.5rem !important; }
+
+/* Metric Cards */
+div[data-testid="stMetric"] {
+    background: #FFF8F5;
+    border: 1px solid #FFD8C4;
+    padding: 12px;
+    border-radius: 8px;
+}
+
+/* Mobile Responsive */
+@media (max-width: 768px) {
+    .block-container { padding: 0.8rem 0.6rem !important; }
+    div[data-testid="column"] { width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important; }
+    .stButton > button { width: 100% !important; min-height: 44px !important; }
+}

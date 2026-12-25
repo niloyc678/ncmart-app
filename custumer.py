@@ -11,30 +11,12 @@ st.set_page_config(page_title="NcMart - Online Shopping Mega Store", page_icon="
 # 2. Tomar Exact Google Sheet API URL Ekhane Boshao
 API_URL = "https://script.google.com/macros/s/AKfycbwXCDIDws3oi5DOGNidoZYqUVlOt2r9hMc82eiMvTcakJVVqJl3wdr_OTMv5xMhLIXY/exec"
 
-# Daraz Pro HTML/CSS Design
-st.markdown("""
-<meta name="google-site-verification" content="jAL36Tff4UQJWZK_f2QV3fj5Fj3aaYgAgosmMs9HzDo" />
-<style>
-    .daraz-banner {
-        background: linear-gradient(90deg, #F85606 0%, #FF6B1A 100%);
-        padding: 15px 22px;
-        border-radius: 10px;
-        color: white;
-        margin-bottom: 14px;
-        box-shadow: 0 4px 12px rgba(248, 86, 6, 0.25);
-    }
-    .daraz-banner h3 { color: white !important; margin: 0 !important; font-size: 1.25rem !important; }
-    .daraz-banner p { color: #FFF3EC !important; margin: 4px 0 0 0 !important; font-size: 0.9rem !important; }
-    .price-tag { color: #F85606; font-size: 1.35rem; font-weight: 800; margin: 4px 0; }
-    .disc-badge { background-color: #FFF0E8; color: #F85606; padding: 2px 6px; border-radius: 4px; font-weight: 700; font-size: 0.8rem; }
-    .stButton > button { border-radius: 6px !important; font-weight: 600 !important; padding: 0.35rem 0.5rem !important; }
-    @media (max-width: 768px) {
-        .block-container { padding: 1rem 0.7rem !important; }
-        div[data-testid="column"] { width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important; }
-        .stButton > button { width: 100% !important; min-height: 44px !important; }
-    }
-</style>
-""", unsafe_allow_html=True)
+# 3. Load Shared Daraz Pro CSS from style.css (Hides Fork, GitHub icon & 3-dot menu)
+with open("style.css") as f:
+    st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
+
+# Google Search Verification Meta Tag
+st.markdown('<meta name="google-site-verification" content="jAL36Tff4UQJWZK_f2QV3fj5Fj3aaYgAgosmMs9HzDo" />', unsafe_allow_html=True)
 
 # 100ms Instant Cache
 @st.cache_data(ttl=60, show_spinner=False)
@@ -86,7 +68,7 @@ def deduct_product_stocks(ordered_items_dict):
                 "value": str(new_stock)
             })
 
-# 3. Persistent Login & State
+# 4. Persistent Login & State
 if "cust_user" not in st.session_state:
     st.session_state.cust_user = st.query_params.get("user")
 if "cust_name" not in st.session_state:
@@ -100,7 +82,7 @@ if "show_auth" not in st.session_state:
 if "pending_payment_order" not in st.session_state:
     st.session_state.pending_payment_order = None
 
-# 4. Parallel Load Store Data
+# 5. Parallel Load Store Data
 data_map = fetch_all_parallel(["Settings", "Products", "PaymentMethods"])
 settings_dict = {str(item["Key"]): str(item["Value"]) for item in data_map["Settings"] if "Key" in item}
 
@@ -251,7 +233,7 @@ def open_checkout_modal(mode="cart"):
                         }
                         st.rerun()
 
-# 5. Top Navigation Bar
+# 6. Top Navigation Bar
 total_items = sum(st.session_state.cart.values())
 col_logo, col_search, col_auth, col_cart, col_ref = st.columns([2, 3.8, 1.8, 1.4, 0.6])
 
@@ -286,7 +268,7 @@ with col_ref:
         st.cache_data.clear()
         st.rerun()
 
-# 6. Customer Login & Instant Register Box
+# 7. Customer Login & Instant Register Box
 if st.session_state.show_auth and not st.session_state.cust_user:
     with st.container(border=True):
         a1, a2, a3 = st.columns([1, 2.5, 1])
@@ -327,7 +309,7 @@ if st.session_state.show_auth and not st.session_state.cust_user:
                                 if post_live_data({"sheet": "Users", "action": "add", "row": [r_user, r_pass, "Customer", r_name, "Active"]}):
                                     st.success("🎉 Registration Successful! Switch to Login tab.")
 
-# 7. DIGITAL PAYMENT GATEWAY PAGE (EXACT AMOUNT MATCH, PARTIAL DUE BOX & OVERPAYMENT BLOCK)
+# 8. DIGITAL PAYMENT GATEWAY PAGE
 if st.session_state.pending_payment_order is not None:
     p_data = st.session_state.pending_payment_order
     pm_info = p_data["gateway_info"]
@@ -336,7 +318,6 @@ if st.session_state.pending_payment_order is not None:
 
     st.markdown(f'<div class="daraz-banner"><h3>💳 Pay via {pm_info["MethodName"]} ({pm_info["Country"]})</h3><p>Order Total: <b>{CURRENCY} {p_data["grand_total"]:,.0f}</b> | Paid: <b>{CURRENCY} {paid_so_far:,.0f}</b> | Remaining Due: <b>{CURRENCY} {remaining_due:,.0f}</b></p></div>', unsafe_allow_html=True)
 
-    # Show persistent alert if previous payment was partial or overpaid
     if p_data.get("pay_alert_msg"):
         if p_data.get("pay_alert_type") == "partial":
             st.warning(p_data["pay_alert_msg"])
@@ -379,8 +360,8 @@ if st.session_state.pending_payment_order is not None:
                 status_box = st.empty()
                 prog_bar = st.progress(0)
                 matched_row = None
-                max_wait_sec = 300  # 5 minutes
-                check_interval = 10 # Check every 10 seconds
+                max_wait_sec = 300
+                check_interval = 10
                 
                 for elapsed in range(0, max_wait_sec + 1, check_interval):
                     rem_sec = max_wait_sec - elapsed
@@ -405,20 +386,16 @@ if st.session_state.pending_payment_order is not None:
                 if matched_row is not None:
                     raw_amt = str(matched_row.get("Amount", "0")).strip()
                     db_amt = float(raw_amt) if raw_amt.replace('.', '', 1).isdigit() else 0.0
-                    # If Master saved 0 (Any), treat as exact remaining due
                     actual_paid = remaining_due if db_amt == 0 else db_amt
 
-                    # CASE A: OVERPAYMENT (Paid > Remaining Due)
                     if actual_paid > remaining_due + 0.01:
                         p_data["pay_alert_msg"] = f"❌ Your Trx amount ({CURRENCY} {actual_paid:,.0f}) does not match the payable amount ({CURRENCY} {remaining_due:,.0f}). Please contact Customer Care!"
                         p_data["pay_alert_type"] = "overpaid"
                         st.session_state.pending_payment_order = p_data
                         st.rerun()
 
-                    # CASE B: PARTIAL PAYMENT (Paid < Remaining Due)
                     elif actual_paid < remaining_due - 0.01:
                         first_order_id = list(p_data["seller_orders"].values())[0]["order_id"]
-                        # Mark this partial Trx ID as Used
                         post_live_data({"sheet": "Transactions", "action": "updateCell", "rowIndex": matched_row["_rowIndex"], "colIndex": 4, "value": "Used"})
                         post_live_data({"sheet": "Transactions", "action": "updateCell", "rowIndex": matched_row["_rowIndex"], "colIndex": 5, "value": f"{first_order_id} (Partial)"})
                         
@@ -431,7 +408,6 @@ if st.session_state.pending_payment_order is not None:
                         st.session_state.pending_payment_order = p_data
                         st.rerun()
 
-                    # CASE C: EXACT PAYMENT MATCH (Paid == Remaining Due)
                     else:
                         first_order_id = list(p_data["seller_orders"].values())[0]["order_id"]
                         post_live_data({"sheet": "Transactions", "action": "updateCell", "rowIndex": matched_row["_rowIndex"], "colIndex": 4, "value": "Used"})
@@ -470,7 +446,7 @@ if st.session_state.pending_payment_order is not None:
 # Daraz-Style Flash Sale Hero Banner
 st.markdown(f'<div class="daraz-banner"><h3>⚡ NcMart FLASH SALE & FREE DELIVERY!</h3><p>Enjoy FREE Home Delivery on orders above <b>{CURRENCY} {FREE_DELIVERY_LIMIT:,}</b> | Click <b>⚡ Order Now</b> for instant checkout</p></div>', unsafe_allow_html=True)
 
-# 8. Main Store Tabs
+# 9. Main Store Tabs
 if st.session_state.cust_user:
     store_tab, order_tab = st.tabs(["🛍️ Browse Store", "📦 My Orders"])
 else:
@@ -542,7 +518,7 @@ with store_tab:
                                 st.session_state.direct_order_item = {"pid": pid, "qty": 1}
                                 open_checkout_modal("direct")
 
-# 9. Customer Order Tracking Tab
+# 10. Customer Order Tracking Tab
 if order_tab is not None:
     with order_tab:
         st.subheader(f"📦 Order History for {st.session_state.cust_name}")
