@@ -7,10 +7,11 @@ from datetime import datetime
 st.set_page_config(page_title="NcMart - Online Shopping Mega Store", page_icon="🛍️", layout="wide")
 
 # 2. Tomar Ager Exact Google Sheet API URL Ekhane Boshao
-API_URL = "TOMAR_APPS_SCRIPT_URL_EKHANE_BOSHAO"
+API_URL = "https://google.com"
 
 # Daraz-Style Mega Store Responsive CSS
 st.markdown("""
+<meta name="google-site-verification" content="p2pHjBirXtSetfmLZY2M7h_qwnrzIyxOL44eaZyA0EM" />
 <style>
     .daraz-banner {
         background: linear-gradient(90deg, #F85606 0%, #FF7833 100%);

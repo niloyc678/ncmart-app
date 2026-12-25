@@ -10,7 +10,7 @@ from datetime import datetime
 st.set_page_config(page_title="NcMart Seller Center - Shop Portal", page_icon="🏪", layout="wide")
 
 # 2. Tomar Ager Exact Google Sheet API URL Ekhane Boshao
-API_URL = "TOMAR_APPS_SCRIPT_URL_EKHANE_BOSHAO"
+API_URL = "https://google.com"
 
 # Daraz-Style Seller Center CSS
 st.markdown("""

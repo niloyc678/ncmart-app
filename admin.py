@@ -6,7 +6,7 @@ import json
 st.set_page_config(page_title="NcMart Admin Panel - Verification & Operations", page_icon="🛡️", layout="wide")
 
 # 2. Tomar Ager Exact Google Sheet API URL Ekhane Boshao
-API_URL = "TOMAR_APPS_SCRIPT_URL_EKHANE_BOSHAO"
+API_URL = "https://google.com"
 
 # Daraz-Style Responsive CSS
 st.markdown("""
