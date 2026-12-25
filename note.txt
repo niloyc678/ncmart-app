@@ -2,13 +2,12 @@ google verification
 <meta name="google-site-verification" content="jAL36Tff4UQJWZK_f2QV3fj5Fj3aaYgAgosmMs9HzDo" />
 
 sheet verification
-API_URL = "https://google.com"
+https://script.google.com/macros/s/AKfycbwXCDIDws3oi5DOGNidoZYqUVlOt2r9hMc82eiMvTcakJVVqJl3wdr_OTMv5xMhLIXY/exec
 
 commit code 
-git add . && git commit -m "fix exact apps script url" && git push
+git add . && git commit -m "100ms instant cache and auto-sync across all 4 sites" && git push
+
 
 github and website link
 https://niloyc678.github.io/ncmart-app/
 
-sheet link 
-https://script.google.com/macros/s/AKfycbwXCDIDws3oi5DOGNidoZYqUVlOt2r9hMc82eiMvTcakJVVqJl3wdr_OTMv5xMhLIXY/exec

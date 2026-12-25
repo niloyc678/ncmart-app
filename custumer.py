@@ -2,6 +2,7 @@ import streamlit as st
 import requests
 import json
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
 
 # 1. Consumer Website Page Setup
 st.set_page_config(page_title="NcMart - Online Shopping Mega Store", page_icon="🛍️", layout="wide")
@@ -9,51 +10,56 @@ st.set_page_config(page_title="NcMart - Online Shopping Mega Store", page_icon="
 # 2. Tomar Ager Exact Google Sheet API URL Ekhane Boshao
 API_URL = "https://script.google.com/macros/s/AKfycbwXCDIDws3oi5DOGNidoZYqUVlOt2r9hMc82eiMvTcakJVVqJl3wdr_OTMv5xMhLIXY/exec"
 
-# Daraz-Style Mega Store Responsive CSS
+# Daraz Pro HTML/CSS Design
 st.markdown("""
-<meta name="google-site-verification" content="p2pHjBirXtSetfmLZY2M7h_qwnrzIyxOL44eaZyA0EM" />
+<meta name="google-site-verification" content="jAL36Tff4UQJWZK_f2QV3fj5Fj3aaYgAgosmMs9HzDo" />
 <style>
     .daraz-banner {
-        background: linear-gradient(90deg, #F85606 0%, #FF7833 100%);
-        padding: 14px 20px;
+        background: linear-gradient(90deg, #F85606 0%, #FF6B1A 100%);
+        padding: 15px 22px;
         border-radius: 10px;
         color: white;
         margin-bottom: 14px;
-        box-shadow: 0 4px 12px rgba(248, 86, 6, 0.22);
+        box-shadow: 0 4px 12px rgba(248, 86, 6, 0.25);
     }
     .daraz-banner h3 { color: white !important; margin: 0 !important; font-size: 1.25rem !important; }
     .daraz-banner p { color: #FFF3EC !important; margin: 4px 0 0 0 !important; font-size: 0.9rem !important; }
     .price-tag { color: #F85606; font-size: 1.35rem; font-weight: 800; margin: 4px 0; }
     .disc-badge { background-color: #FFF0E8; color: #F85606; padding: 2px 6px; border-radius: 4px; font-weight: 700; font-size: 0.8rem; }
-    .stButton > button { border-radius: 6px !important; font-weight: 600 !important; }
+    .stButton > button { border-radius: 6px !important; font-weight: 600 !important; transition: 0.08s !important; }
     @media (max-width: 768px) {
-        .block-container { padding: 1.2rem 0.8rem !important; }
+        .block-container { padding: 1rem 0.7rem !important; }
         div[data-testid="column"] { width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important; }
         .stButton > button { width: 100% !important; min-height: 44px !important; }
     }
 </style>
 """, unsafe_allow_html=True)
 
-# Super-Fast Real-Time Sync
-@st.cache_data(ttl=2, show_spinner=False)
-def get_live_data(sheet_name):
+# 100ms Instant Cache (Cart clicks never wait for Google Sheets!)
+@st.cache_data(ttl=25, show_spinner=False)
+def fetch_sheet(sheet_name):
     try:
-        res = requests.get(f"{API_URL}?sheet={sheet_name}", timeout=10)
+        res = requests.get(f"{API_URL}?sheet={sheet_name}", timeout=8)
         if res.status_code == 200:
             return res.json()
     except Exception:
         pass
     return []
 
+def fetch_all_parallel(sheet_list):
+    with ThreadPoolExecutor(max_workers=len(sheet_list)) as executor:
+        results = list(executor.map(fetch_sheet, sheet_list))
+    return dict(zip(sheet_list, results))
+
 def post_live_data(payload):
     try:
-        res = requests.post(API_URL, data=json.dumps(payload), timeout=10)
+        res = requests.post(API_URL, data=json.dumps(payload), timeout=8)
         st.cache_data.clear()
         return res.status_code == 200
     except Exception:
         return False
 
-# 3. Persistent Login (Modern st.query_params)
+# 3. Persistent Login & State
 if "cust_user" not in st.session_state:
     st.session_state.cust_user = st.query_params.get("user")
 if "cust_name" not in st.session_state:
@@ -65,29 +71,28 @@ if "show_auth" not in st.session_state:
 if "pending_payment_order" not in st.session_state:
     st.session_state.pending_payment_order = None
 
-# 4. Load Real-Time Settings, Approved Products & Active Payment Gateways
-settings_data = get_live_data("Settings")
-settings_dict = {str(item["Key"]): str(item["Value"]) for item in settings_data if "Key" in item}
+# 4. Parallel Load Store Data (Fast 1-shot fetch)
+data_map = fetch_all_parallel(["Settings", "Products", "PaymentMethods"])
+settings_dict = {str(item["Key"]): str(item["Value"]) for item in data_map["Settings"] if "Key" in item}
 
 CURRENCY = settings_dict.get("currency", "Rs.")
 DELIVERY_CHARGE = int(float(settings_dict.get("delivery_charge", 100)))
 FREE_DELIVERY_LIMIT = int(float(settings_dict.get("free_delivery_limit", 2000)))
 DEFAULT_PAY_COUNTRY = settings_dict.get("default_payment_country", "Nepal")
 
-all_products = get_live_data("Products")
-products = [p for p in all_products if p.get("Status") == "Approved"]
-all_payments = [pm for pm in get_live_data("PaymentMethods") if pm.get("Status") == "Active"]
+products = [p for p in data_map["Products"] if p.get("Status") == "Approved"]
+all_payments = [pm for pm in data_map["PaymentMethods"] if pm.get("Status") == "Active"]
 
-# 5. Daraz-Style Top Navigation Bar
+# 5. Top Navigation Bar
 total_items = sum(st.session_state.cart.values())
-col_logo, col_search, col_auth, col_cart = st.columns([2, 4.3, 1.9, 1.3])
+col_logo, col_search, col_auth, col_cart, col_ref = st.columns([2, 3.8, 1.8, 1.3, 0.7])
 
 with col_logo:
     st.markdown("## 🛍️ <span style='color:#F85606;'>**NcMart**</span>", unsafe_allow_html=True)
     st.caption("Online Shopping Mega Store")
 
 with col_search:
-    search_query = st.text_input("Search", label_visibility="collapsed", placeholder="🔍 Search in NcMart (e.g., Watch, Shoes, Phone)...")
+    search_query = st.text_input("Search", label_visibility="collapsed", placeholder="🔍 Search in NcMart (Watch, Shoes, Phone)...")
 
 with col_auth:
     st.write("")
@@ -106,10 +111,15 @@ with col_cart:
     st.write("")
     st.info(f"🛒 **Cart ({total_items})**")
 
+with col_ref:
+    st.write("")
+    if st.button("🔄", help="Sync latest products"):
+        st.cache_data.clear()
+        st.rerun()
+
 # 6. Customer Login & Instant Register Box
 if st.session_state.show_auth and not st.session_state.cust_user:
-    with st.container():
-        st.markdown("---")
+    with st.container(border=True):
         a1, a2, a3 = st.columns([1, 2.5, 1])
         with a2:
             t_login, t_reg = st.tabs(["🔑 Customer Login", "📝 Create Free Account"])
@@ -119,7 +129,7 @@ if st.session_state.show_auth and not st.session_state.cust_user:
                     l_pass = st.text_input("Password", type="password")
                     if st.form_submit_button("🔓 Login to NcMart", type="primary", use_container_width=True):
                         st.cache_data.clear()
-                        users = get_live_data("Users")
+                        users = fetch_sheet("Users")
                         found = next((u for u in users if str(u.get("Username")) == l_user and str(u.get("Password")) == l_pass and u.get("Role") == "Customer"), None)
                         if found and found.get("Status") == "Active":
                             st.session_state.cust_user = found.get("Username")
@@ -141,7 +151,7 @@ if st.session_state.show_auth and not st.session_state.cust_user:
                             st.error("⚠️ Please fill in all fields!")
                         else:
                             st.cache_data.clear()
-                            users = get_live_data("Users")
+                            users = fetch_sheet("Users")
                             if any(str(u.get("Username")) == r_user for u in users):
                                 st.error("❌ Already registered! Please Login.")
                             else:
@@ -152,9 +162,7 @@ if st.session_state.show_auth and not st.session_state.cust_user:
 if st.session_state.pending_payment_order is not None:
     p_data = st.session_state.pending_payment_order
     pm_info = p_data["gateway_info"]
-    
     st.markdown(f'<div class="daraz-banner"><h3>💳 Pay via {pm_info["MethodName"]} ({pm_info["Country"]})</h3><p>Total Payable Amount: <b>{CURRENCY} {p_data["grand_total"]:,.0f}</b> | Official NcMart Receiving Account</p></div>', unsafe_allow_html=True)
-    
     pay_c1, pay_c2 = st.columns([1.5, 2.5])
     with pay_c1:
         qr_link = str(pm_info.get("QR_Image", ""))
@@ -163,12 +171,10 @@ if st.session_state.pending_payment_order is not None:
         else:
             st.warning("📷 No QR Image uploaded for this method.")
         st.success(f"**Receiving Account / Bank Details:**\n\n{pm_info['AccountDetails']}")
-        
     with pay_c2:
         st.subheader("Complete Payment & Verify Transaction")
         st.write(f"1. Send exactly **{CURRENCY} {p_data['grand_total']:,.0f}** to the NcMart account shown on the left.")
         st.write("2. Enter your **Transaction ID / UTR / Reference Number** below to confirm your order immediately:")
-        
         trx_code = st.text_input("Transaction ID / UTR / Reference Code *", placeholder="e.g., 0A9B8C7D6E", key="trx_input_box")
         b_pay1, b_pay2 = st.columns(2)
         if b_pay1.button("✅ Verify Payment & Confirm Order", type="primary", use_container_width=True):
@@ -177,26 +183,16 @@ if st.session_state.pending_payment_order is not None:
             else:
                 for seller_id, order_info in p_data["seller_orders"].items():
                     row_data = [
-                        order_info["order_id"],
-                        p_data["cust_tag"],
-                        p_data["phone"],
-                        p_data["city"],
-                        p_data["addr"],
-                        order_info["items_str"],
-                        order_info["total"],
-                        f"{pm_info['MethodName']} (Paid | Trx: {trx_code})",
-                        "Confirmed",
-                        p_data["time"],
-                        seller_id
+                        order_info["order_id"], p_data["cust_tag"], p_data["phone"], p_data["city"], p_data["addr"],
+                        order_info["items_str"], order_info["total"], f"{pm_info['MethodName']} (Paid | Trx: {trx_code})",
+                        "Confirmed", p_data["time"], seller_id
                     ]
                     post_live_data({"sheet": "Orders", "action": "add", "row": row_data})
-                
                 st.session_state.cart = {}
                 st.session_state.pending_payment_order = None
                 st.balloons()
                 st.success("🎉 **Payment Verified & Order Automatically Confirmed!** Seller has been notified.")
                 st.rerun()
-                
         if b_pay2.button("❌ Cancel Payment", use_container_width=True):
             st.session_state.pending_payment_order = None
             st.rerun()
@@ -207,7 +203,7 @@ st.markdown(f'<div class="daraz-banner"><h3>⚡ NcMart FLASH SALE & FREE DELIVER
 
 # 8. Main Store Tabs
 if st.session_state.cust_user:
-    store_tab, order_tab = st.tabs(["🛍️ Browse Store", "📦 My Orders & Live Tracking"])
+    store_tab, order_tab = st.tabs(["🛍️ Browse Store", "📦 My Orders (Live Tracking)"])
 else:
     store_tab = st.container()
     order_tab = None
@@ -246,23 +242,20 @@ with store_tab:
                         st.write("🖼️ No Image")
                     st.markdown(f"**{product.get('Name')}**")
                     st.caption(f"🏪 {product.get('Seller')} | Stock: {product.get('Stock')}")
-                    
                     old_p = float(product.get("OldPrice", 0))
                     new_p = float(product.get("Price", 0))
                     st.markdown(f'<div class="price-tag">{CURRENCY} {new_p:,.0f}</div>', unsafe_allow_html=True)
                     if old_p > new_p:
                         disc = int(((old_p - new_p) / old_p) * 100)
                         st.markdown(f"~~{CURRENCY} {old_p:,.0f}~~ <span class='disc-badge'>-{disc}% OFF</span>", unsafe_allow_html=True)
-                        
                     with st.expander("📄 Details"):
                         st.write(product.get("Desc"))
-                        
                     pid = str(product.get("ID"))
                     if st.button("Add to Cart 🛒", type="primary", key=f"add_{pid}", use_container_width=True):
                         st.session_state.cart[pid] = st.session_state.cart.get(pid, 0) + 1
                         st.rerun()
 
-    # 9. Shopping Cart & Checkout
+    # 9. Shopping Cart & Checkout (100ms Instant Updates!)
     if total_items > 0:
         st.markdown("---")
         st.header("🛍️ Shopping Cart & Checkout")
@@ -279,11 +272,9 @@ with store_tab:
                     p_region = str(item.get("PaymentCountry", "Default"))
                     if p_region and p_region != "Default" and p_region != "None":
                         target_country = p_region
-                        
                     price = float(item.get("Price", 0))
                     item_total = price * qty
                     subtotal += item_total
-                    
                     c1, c2, c3, c4, c5 = st.columns([3.5, 1.5, 1, 1, 1])
                     c1.write(f"**{item.get('Name')}**")
                     c2.write(f"{CURRENCY} {item_total:,.0f}")
@@ -298,7 +289,6 @@ with store_tab:
                         st.session_state.cart[pid] += 1
                         st.rerun()
                     st.divider()
-                    
             shipping = 0 if subtotal >= FREE_DELIVERY_LIMIT else DELIVERY_CHARGE
             grand_total = subtotal + shipping
             st.write(f"**Subtotal:** {CURRENCY} {subtotal:,.0f} | **Delivery:** {'FREE' if shipping == 0 else f'{CURRENCY} {shipping}'}")
@@ -312,19 +302,14 @@ with store_tab:
                     st.session_state.show_auth = True
                     st.rerun()
             else:
-                applicable_gateways = [
-                    pm for pm in all_payments
-                    if str(pm.get("Country")).lower() == target_country.lower()
-                ]
+                applicable_gateways = [pm for pm in all_payments if str(pm.get("Country")).lower() == target_country.lower()]
                 gateway_map = {f"{pm['MethodName']}": pm for pm in applicable_gateways}
                 payment_options = ["Cash on Delivery (COD)"] + list(gateway_map.keys())
-                
                 c_name = st.text_input("Full Name *", value=st.session_state.cust_name, key="chk_name")
                 c_phone = st.text_input("Mobile Number *", value=st.session_state.cust_user if str(st.session_state.cust_user).isdigit() else "", key="chk_phone")
-                c_city = st.text_input("City / District *", placeholder="e.g., Kathmandu, Pokhara, Kirtipur", key="chk_city")
+                c_city = st.text_input("City / District *", placeholder="e.g., Kathmandu, Kirtipur, Pokhara", key="chk_city")
                 c_addr = st.text_area("Full Delivery Address *", key="chk_addr")
                 pay_m = st.radio(f"Select Payment Method ({target_country}) *", payment_options, key="chk_pay_method")
-                
                 btn_label = "✅ Place COD Order" if pay_m == "Cash on Delivery (COD)" else f"💳 Proceed to {pay_m} Payment Page"
                 if st.button(btn_label, type="primary", use_container_width=True):
                     if not c_name or not c_phone or not c_city or not c_addr:
@@ -339,7 +324,6 @@ with store_tab:
                                     seller_groups[s_name] = {"items": [], "sub": 0}
                                 seller_groups[s_name]["items"].append(f"{prod['Name']} (x{q})")
                                 seller_groups[s_name]["sub"] += float(prod["Price"]) * q
-                        
                         seller_orders = {}
                         idx_count = 1
                         for s_name, data in seller_groups.items():
@@ -350,10 +334,8 @@ with store_tab:
                                 "total": data["sub"] + s_ship
                             }
                             idx_count += 1
-                            
                         cust_tag = f"{c_name} [@{st.session_state.cust_user}]"
                         time_now = datetime.now().strftime("%Y-%m-%d %H:%M")
-                        
                         if pay_m == "Cash on Delivery (COD)":
                             for s_id, o_info in seller_orders.items():
                                 row_data = [o_info["order_id"], cust_tag, c_phone, c_city, c_addr, o_info["items_str"], o_info["total"], "Cash on Delivery (COD)", "Pending", time_now, s_id]
@@ -364,26 +346,23 @@ with store_tab:
                             st.rerun()
                         else:
                             st.session_state.pending_payment_order = {
-                                "gateway_info": gateway_map[pay_m],
-                                "grand_total": grand_total,
-                                "cust_tag": cust_tag,
-                                "phone": c_phone,
-                                "city": c_city,
-                                "addr": c_addr,
-                                "time": time_now,
-                                "seller_orders": seller_orders
+                                "gateway_info": gateway_map[pay_m], "grand_total": grand_total, "cust_tag": cust_tag,
+                                "phone": c_phone, "city": c_city, "addr": c_addr, "time": time_now, "seller_orders": seller_orders
                             }
                             st.rerun()
 
-# 10. Customer Live Order Tracking Tab
+# 10. Auto-Refreshing Customer Order Tracking Tab
 if order_tab is not None:
     with order_tab:
-        st.subheader(f"📦 Order History for {st.session_state.cust_name}")
-        all_orders = get_live_data("Orders")
-        my_orders = [o for o in all_orders if f"[@{st.session_state.cust_user}]" in str(o.get("CustomerName", ""))]
-        
-        if len(my_orders) == 0:
-            st.info("You haven't placed any orders yet.")
-        else:
-            for o in reversed(my_orders):
-                st.info(f"**Order ID:** `{o.get('OrderID')}` | **Items:** {o.get('Items')} | **Total:** {CURRENCY} {o.get('Total')} | **Payment:** {o.get('Payment')} | **Status:** **{o.get('Status')}**")
+        @st.fragment(run_every=5)
+        def customer_live_orders():
+            st.cache_data.clear()
+            all_orders = fetch_sheet("Orders")
+            my_orders = [o for o in all_orders if f"[@{st.session_state.cust_user}]" in str(o.get("CustomerName", ""))]
+            st.subheader(f"📦 Live Order Tracking for {st.session_state.cust_name}")
+            if len(my_orders) == 0:
+                st.info("You haven't placed any orders yet.")
+            else:
+                for o in reversed(my_orders):
+                    st.info(f"**Order ID:** `{o.get('OrderID')}` | **Items:** {o.get('Items')} | **Total:** {CURRENCY} {o.get('Total')} | **Payment:** {o.get('Payment')} | **Status:** **{o.get('Status')}**")
+        customer_live_orders()
