@@ -9,7 +9,7 @@ import io
 st.set_page_config(page_title="NcMart Master Admin HQ", page_icon="👑", layout="wide")
 
 # 2. Tomar Ager Exact Google Sheet API Connection URL
-API_URL = "https://google.com"
+API_URL = "https://script.google.com/macros/s/AKfycbwXCDIDws3oi5DOGNidoZYqUVlOt2r9hMc82eiMvTcakJVVqJl3wdr_OTMv5xMhLIXY/exec"
 
 # Daraz-Style Orange & Clean Responsive CSS
 st.markdown("""

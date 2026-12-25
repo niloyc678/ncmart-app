@@ -6,3 +6,9 @@ API_URL = "https://google.com"
 
 commit code 
 git add . && git commit -m "fix exact apps script url" && git push
+
+github and website link
+https://niloyc678.github.io/ncmart-app/
+
+sheet link 
+https://script.google.com/macros/s/AKfycbwXCDIDws3oi5DOGNidoZYqUVlOt2r9hMc82eiMvTcakJVVqJl3wdr_OTMv5xMhLIXY/exec
