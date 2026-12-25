@@ -1,0 +1,8 @@
+<meta name="google-site-verification" content="p2pHjBirXtSetfmLZY2M7h_qwnrzIyxOL44eaZyA0EM" />
+google verification
+
+sheet verification
+API_URL = "https://google.com"
+
+commit code 
+git add . && git commit -m "fix exact apps script url" && git push
