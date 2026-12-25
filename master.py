@@ -41,7 +41,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# 100ms Instant Cache (No auto-reload!)
+# 100ms Instant Cache
 @st.cache_data(ttl=60, show_spinner=False)
 def fetch_sheet(sheet_name):
     try:
@@ -145,17 +145,22 @@ tab_trx, tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "📊 Live Overview"
 ])
 
-# --- NEW TAB: ENTER & MANAGE SMS TRANSACTION IDs ---
+# --- TAB: ENTER & MANAGE SMS TRANSACTION IDs (AUTO-DROPDOWN FROM SAVED ACCOUNTS) ---
 with tab_trx:
     st.subheader("💳 Enter Received Payment Transaction ID (From Phone SMS)")
     tx_c1, tx_c2 = st.columns([1.6, 2.4])
+    
+    # Build dropdown options from your saved PaymentMethods
+    saved_method_opts = [f"{pm.get('MethodName')} ({pm.get('Country')})" for pm in payments_data if pm.get("MethodName")]
+    if len(saved_method_opts) == 0:
+        saved_method_opts = ["No Account Saved Yet (Add in Account Details)"]
     
     with tx_c1:
         st.markdown("### ➕ Enter New Trx")
         with st.form("enter_new_trx_form", clear_on_submit=True):
             new_trx_id = st.text_input("Enter New Trx ID *", placeholder="e.g., 0A9B8C7D")
             trx_amount = st.number_input(f"Received Amount ({curr}) (0 = Any)", min_value=0, value=0, step=10)
-            trx_method = st.text_input("Payment Method (Optional)", placeholder="e.g., eSewa, Khalti, Bank")
+            trx_method = st.selectbox("Select Payment Method *", saved_method_opts)
             
             if st.form_submit_button("💾 Save New Trx ID", type="primary", use_container_width=True):
                 clean_trx = new_trx_id.strip().upper()
@@ -168,15 +173,15 @@ with tab_trx:
                         st.error("❌ This Trx ID is already saved in the sheet!")
                     else:
                         time_now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                        row_payload = [clean_trx, str(trx_amount), trx_method.strip() or "Digital", "Unused", "", time_now]
+                        row_payload = [clean_trx, str(trx_amount), trx_method, "Unused", "", time_now]
                         if post_live_data({"sheet": "Transactions", "action": "add", "row": row_payload}):
-                            st.success(f"✅ **Trx ID `{clean_trx}` Saved!** Customer checkout will match and confirm automatically.")
+                            st.success(f"✅ **Trx ID `{clean_trx}` ({trx_method}) Saved!**")
                             st.rerun()
 
     with tx_c2:
         st.markdown("### 📋 Saved Transaction IDs in Google Sheet")
         if len(trx_data) == 0:
-            st.info("No Transaction IDs saved yet. When you receive a payment SMS, enter the Trx ID on the left.")
+            st.info("No Transaction IDs saved yet. Enter SMS Trx ID on the left.")
         else:
             for t in reversed(trx_data):
                 t1, t2, t3, t4 = st.columns([2.2, 1.8, 2, 1])

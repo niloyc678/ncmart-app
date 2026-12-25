@@ -27,7 +27,7 @@ st.markdown("""
     .daraz-banner p { color: #FFF3EC !important; margin: 4px 0 0 0 !important; font-size: 0.9rem !important; }
     .price-tag { color: #F85606; font-size: 1.35rem; font-weight: 800; margin: 4px 0; }
     .disc-badge { background-color: #FFF0E8; color: #F85606; padding: 2px 6px; border-radius: 4px; font-weight: 700; font-size: 0.8rem; }
-    .stButton > button { border-radius: 6px !important; font-weight: 600 !important; }
+    .stButton > button { border-radius: 6px !important; font-weight: 600 !important; padding: 0.35rem 0.5rem !important; }
     @media (max-width: 768px) {
         .block-container { padding: 1rem 0.7rem !important; }
         div[data-testid="column"] { width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important; }
@@ -76,6 +76,8 @@ if "cust_name" not in st.session_state:
     st.session_state.cust_name = st.query_params.get("name")
 if "cart" not in st.session_state:
     st.session_state.cart = {}
+if "direct_order_item" not in st.session_state:
+    st.session_state.direct_order_item = None
 if "show_auth" not in st.session_state:
     st.session_state.show_auth = False
 if "pending_payment_order" not in st.session_state:
@@ -91,11 +93,141 @@ FREE_DELIVERY_LIMIT = int(float(settings_dict.get("free_delivery_limit", 2000)))
 DEFAULT_PAY_COUNTRY = settings_dict.get("default_payment_country", "Nepal")
 
 products = [p for p in data_map["Products"] if p.get("Status") == "Approved"]
+product_map = {str(p.get("ID")): p for p in products}
 all_payments = [pm for pm in data_map["PaymentMethods"] if pm.get("Status") == "Active"]
 
-# 5. Top Navigation Bar
+# --- SAME-PAGE POP-UP MODAL WINDOW FOR CART & DIRECT ORDER ---
+@st.dialog("🛍️ NcMart Checkout & Order Window", width="large")
+def open_checkout_modal(mode="cart"):
+    # Determine items to checkout (Direct Order Now vs Shopping Cart)
+    if mode == "direct" and st.session_state.direct_order_item:
+        d_pid = st.session_state.direct_order_item["pid"]
+        d_qty = st.session_state.direct_order_item["qty"]
+        active_items = {d_pid: d_qty} if d_pid in product_map else {}
+        st.caption("⚡ Express Direct Order (Item not added to your saved cart)")
+    else:
+        active_items = st.session_state.cart
+        st.caption("🛒 Your Shopping Cart Items")
+
+    if len(active_items) == 0:
+        st.info("Your cart is empty! Add products from the store first.")
+        return
+
+    c_left, c_right = st.columns([1.3, 1.2])
+    subtotal = 0
+    target_country = DEFAULT_PAY_COUNTRY
+
+    with c_left:
+        st.markdown("#### 1️⃣ Selected Items")
+        for pid, qty in list(active_items.items()):
+            if pid in product_map:
+                item = product_map[pid]
+                p_region = str(item.get("PaymentCountry", "Default"))
+                if p_region and p_region != "Default" and p_region != "None":
+                    target_country = p_region
+                price = float(item.get("Price", 0))
+                item_total = price * qty
+                subtotal += item_total
+
+                r1, r2, r3, r4, r5 = st.columns([3.2, 1.8, 0.9, 0.8, 0.9])
+                r1.write(f"**{item.get('Name')}**")
+                r2.write(f"{CURRENCY} {item_total:,.0f}")
+                if r3.button("➖", key=f"dlg_m_{mode}_{pid}"):
+                    if mode == "direct":
+                        if st.session_state.direct_order_item["qty"] > 1:
+                            st.session_state.direct_order_item["qty"] -= 1
+                        else:
+                            st.session_state.direct_order_item = None
+                    else:
+                        if st.session_state.cart[pid] > 1:
+                            st.session_state.cart[pid] -= 1
+                        else:
+                            del st.session_state.cart[pid]
+                    st.rerun()
+                r4.write(f"**{qty}**")
+                if r5.button("➕", key=f"dlg_p_{mode}_{pid}"):
+                    if mode == "direct":
+                        st.session_state.direct_order_item["qty"] += 1
+                    else:
+                        st.session_state.cart[pid] += 1
+                    st.rerun()
+                st.divider()
+
+        shipping = 0 if subtotal >= FREE_DELIVERY_LIMIT else DELIVERY_CHARGE
+        grand_total = subtotal + shipping
+        st.write(f"**Subtotal:** {CURRENCY} {subtotal:,.0f} | **Delivery:** {'FREE' if shipping == 0 else f'{CURRENCY} {shipping}'}")
+        st.markdown(f"### 💰 Total: **{CURRENCY} {grand_total:,.0f}**")
+
+    with c_right:
+        st.markdown("#### 2️⃣ Delivery & Payment")
+        if not st.session_state.cust_user:
+            st.warning("🔒 Please **Login or Create a Free Account** to place your order!")
+            if st.button("🔑 Login / Register Now", type="primary", use_container_width=True, key=f"dlg_login_{mode}"):
+                st.session_state.show_auth = True
+                st.rerun()
+        else:
+            applicable_gateways = [pm for pm in all_payments if str(pm.get("Country")).lower() == target_country.lower()]
+            gateway_map = {f"{pm['MethodName']}": pm for pm in applicable_gateways}
+            payment_options = ["Cash on Delivery (COD)"] + list(gateway_map.keys())
+
+            c_name = st.text_input("Full Name *", value=st.session_state.cust_name, key=f"dlg_name_{mode}")
+            c_phone = st.text_input("Mobile Number *", value=st.session_state.cust_user if str(st.session_state.cust_user).isdigit() else "", key=f"dlg_phone_{mode}")
+            c_city = st.text_input("City / District *", placeholder="e.g., Kathmandu, Kirtipur", key=f"dlg_city_{mode}")
+            c_addr = st.text_area("Full Delivery Address *", height=70, key=f"dlg_addr_{mode}")
+            pay_m = st.radio(f"Payment Method ({target_country}) *", payment_options, key=f"dlg_pay_{mode}")
+
+            btn_label = "✅ Place COD Order" if pay_m == "Cash on Delivery (COD)" else f"💳 Proceed to {pay_m}"
+            if st.button(btn_label, type="primary", use_container_width=True, key=f"dlg_submit_{mode}"):
+                if not c_name or not c_phone or not c_city or not c_addr:
+                    st.error("⚠️ Please fill in all required fields!")
+                else:
+                    seller_groups = {}
+                    for p, q in active_items.items():
+                        if p in product_map:
+                            prod = product_map[p]
+                            s_name = str(prod.get("Seller", "NcMart"))
+                            if s_name not in seller_groups:
+                                seller_groups[s_name] = {"items": [], "sub": 0}
+                            seller_groups[s_name]["items"].append(f"{prod['Name']} (x{q})")
+                            seller_groups[s_name]["sub"] += float(prod["Price"]) * q
+
+                    seller_orders = {}
+                    idx_count = 1
+                    for s_name, data in seller_groups.items():
+                        s_ship = shipping if idx_count == 1 else 0
+                        seller_orders[s_name] = {
+                            "order_id": f"NCM-{datetime.now().strftime('%H%M%S')}-{idx_count}",
+                            "items_str": ", ".join(data["items"]),
+                            "total": data["sub"] + s_ship
+                        }
+                        idx_count += 1
+
+                    cust_tag = f"{c_name} [@{st.session_state.cust_user}]"
+                    time_now = datetime.now().strftime("%Y-%m-%d %H:%M")
+
+                    if pay_m == "Cash on Delivery (COD)":
+                        for s_id, o_info in seller_orders.items():
+                            row_data = [o_info["order_id"], cust_tag, c_phone, c_city, c_addr, o_info["items_str"], o_info["total"], "Cash on Delivery (COD)", "Pending", time_now, s_id]
+                            post_live_data({"sheet": "Orders", "action": "add", "row": row_data})
+                        if mode == "direct":
+                            st.session_state.direct_order_item = None
+                        else:
+                            st.session_state.cart = {}
+                        st.balloons()
+                        st.success("🎉 **COD Order Placed!** Waiting for Seller confirmation.")
+                        time.sleep(1.5)
+                        st.rerun()
+                    else:
+                        st.session_state.pending_payment_order = {
+                            "gateway_info": gateway_map[pay_m], "grand_total": grand_total, "cust_tag": cust_tag,
+                            "phone": c_phone, "city": c_city, "addr": c_addr, "time": time_now, "seller_orders": seller_orders,
+                            "mode": mode
+                        }
+                        st.rerun()
+
+# 5. Top Navigation Bar (Clickable Cart Icon Opens Pop-up Window!)
 total_items = sum(st.session_state.cart.values())
-col_logo, col_search, col_auth, col_cart, col_ref = st.columns([2, 3.8, 1.8, 1.3, 0.7])
+col_logo, col_search, col_auth, col_cart, col_ref = st.columns([2, 3.8, 1.8, 1.4, 0.6])
 
 with col_logo:
     st.markdown("## 🛍️ <span style='color:#F85606;'>**NcMart**</span>", unsafe_allow_html=True)
@@ -119,7 +251,8 @@ with col_auth:
 
 with col_cart:
     st.write("")
-    st.info(f"🛒 **Cart ({total_items})**")
+    if st.button(f"🛒 Cart ({total_items})", type="primary" if total_items > 0 else "secondary", use_container_width=True):
+        open_checkout_modal("cart")
 
 with col_ref:
     st.write("")
@@ -196,7 +329,7 @@ if st.session_state.pending_payment_order is not None:
                 status_box = st.empty()
                 prog_bar = st.progress(0)
                 matched_row = None
-                max_wait_sec = 300  # 5 minutes = 300 seconds
+                max_wait_sec = 300  # 5 minutes
                 check_interval = 10 # Check every 10 seconds
                 
                 for elapsed in range(0, max_wait_sec + 1, check_interval):
@@ -205,7 +338,6 @@ if st.session_state.pending_payment_order is not None:
                     status_box.warning(f"⏳ **Verifying Transaction `{clean_input}` with NcMart HQ...** Please wait **3 to 5 minutes** while we confirm your SMS receipt. (**{mins:02d}:{secs:02d}** remaining)")
                     prog_bar.progress(min(int((elapsed / max_wait_sec) * 100), 100))
                     
-                    # Check Transactions sheet in real time
                     all_trx = fetch_sheet_fresh("Transactions")
                     for tx in all_trx:
                         db_trx = str(tx.get("TrxID", "")).strip().upper()
@@ -225,22 +357,9 @@ if st.session_state.pending_payment_order is not None:
                 prog_bar.empty()
                 if matched_row is not None:
                     first_order_id = list(p_data["seller_orders"].values())[0]["order_id"]
-                    # Mark Trx ID as Used so nobody can reuse it
-                    post_live_data({
-                        "sheet": "Transactions",
-                        "action": "updateCell",
-                        "rowIndex": matched_row["_rowIndex"],
-                        "colIndex": 4,
-                        "value": "Used"
-                    })
-                    post_live_data({
-                        "sheet": "Transactions",
-                        "action": "updateCell",
-                        "rowIndex": matched_row["_rowIndex"],
-                        "colIndex": 5,
-                        "value": first_order_id
-                    })
-                    # Save Confirmed Order(s)
+                    post_live_data({"sheet": "Transactions", "action": "updateCell", "rowIndex": matched_row["_rowIndex"], "colIndex": 4, "value": "Used"})
+                    post_live_data({"sheet": "Transactions", "action": "updateCell", "rowIndex": matched_row["_rowIndex"], "colIndex": 5, "value": first_order_id})
+                    
                     for seller_id, order_info in p_data["seller_orders"].items():
                         row_data = [
                             order_info["order_id"], p_data["cust_tag"], p_data["phone"], p_data["city"], p_data["addr"],
@@ -249,14 +368,17 @@ if st.session_state.pending_payment_order is not None:
                         ]
                         post_live_data({"sheet": "Orders", "action": "add", "row": row_data})
                     
-                    st.session_state.cart = {}
+                    if p_data.get("mode") == "direct":
+                        st.session_state.direct_order_item = None
+                    else:
+                        st.session_state.cart = {}
                     st.session_state.pending_payment_order = None
                     st.balloons()
                     st.success("🎉 **Payment Verified & Order Automatically Confirmed!** Seller has been notified.")
                     time.sleep(2)
                     st.rerun()
                 else:
-                    status_box.error(f"❌ **Invalid Trx ID (`{clean_input}`) or Verification Timeout!** No matching payment was found within 5 minutes. Please check your Transaction ID and try again.")
+                    status_box.error(f"❌ **Invalid Trx ID (`{clean_input}`) or Verification Timeout!** No matching payment found within 5 minutes.")
                     
         if b_pay2.button("❌ Cancel Payment", use_container_width=True):
             st.session_state.pending_payment_order = None
@@ -264,7 +386,7 @@ if st.session_state.pending_payment_order is not None:
     st.stop()
 
 # Daraz-Style Flash Sale Hero Banner
-st.markdown(f'<div class="daraz-banner"><h3>⚡ NcMart FLASH SALE & FREE DELIVERY!</h3><p>Enjoy FREE Home Delivery on orders above <b>{CURRENCY} {FREE_DELIVERY_LIMIT:,}</b> | Instant Auto-Confirm on Digital Payments</p></div>', unsafe_allow_html=True)
+st.markdown(f'<div class="daraz-banner"><h3>⚡ NcMart FLASH SALE & FREE DELIVERY!</h3><p>Enjoy FREE Home Delivery on orders above <b>{CURRENCY} {FREE_DELIVERY_LIMIT:,}</b> | Click <b>⚡ Order Now</b> for instant checkout</p></div>', unsafe_allow_html=True)
 
 # 8. Main Store Tabs
 if st.session_state.cust_user:
@@ -315,108 +437,20 @@ with store_tab:
                         st.markdown(f"~~{CURRENCY} {old_p:,.0f}~~ <span class='disc-badge'>-{disc}% OFF</span>", unsafe_allow_html=True)
                     with st.expander("📄 Details"):
                         st.write(product.get("Desc"))
+                    
                     pid = str(product.get("ID"))
-                    if st.button("Add to Cart 🛒", type="primary", key=f"add_{pid}", use_container_width=True):
-                        st.session_state.cart[pid] = st.session_state.cart.get(pid, 0) + 1
-                        st.rerun()
-
-    # 9. Shopping Cart & Checkout
-    if total_items > 0:
-        st.markdown("---")
-        st.header("🛍️ Shopping Cart & Checkout")
-        cart_col, checkout_col = st.columns([3, 2])
-        product_map = {str(p.get("ID")): p for p in products}
-        subtotal = 0
-        target_country = DEFAULT_PAY_COUNTRY
-        
-        with cart_col:
-            st.subheader("1️⃣ Your Selected Items")
-            for pid, qty in list(st.session_state.cart.items()):
-                if pid in product_map:
-                    item = product_map[pid]
-                    p_region = str(item.get("PaymentCountry", "Default"))
-                    if p_region and p_region != "Default" and p_region != "None":
-                        target_country = p_region
-                    price = float(item.get("Price", 0))
-                    item_total = price * qty
-                    subtotal += item_total
-                    c1, c2, c3, c4, c5 = st.columns([3.5, 1.5, 1, 1, 1])
-                    c1.write(f"**{item.get('Name')}**")
-                    c2.write(f"{CURRENCY} {item_total:,.0f}")
-                    if c3.button("➖", key=f"m_{pid}"):
-                        if st.session_state.cart[pid] > 1:
-                            st.session_state.cart[pid] -= 1
-                        else:
-                            del st.session_state.cart[pid]
-                        st.rerun()
-                    c4.write(f"**{qty}**")
-                    if c5.button("➕", key=f"p_{pid}"):
-                        st.session_state.cart[pid] += 1
-                        st.rerun()
-                    st.divider()
-            shipping = 0 if subtotal >= FREE_DELIVERY_LIMIT else DELIVERY_CHARGE
-            grand_total = subtotal + shipping
-            st.write(f"**Subtotal:** {CURRENCY} {subtotal:,.0f} | **Delivery:** {'FREE' if shipping == 0 else f'{CURRENCY} {shipping}'}")
-            st.markdown(f"### 💰 Grand Total: **{CURRENCY} {grand_total:,.0f}**")
-
-        with checkout_col:
-            st.subheader("2️⃣ Delivery & Payment Method")
-            if not st.session_state.cust_user:
-                st.warning("🔒 Please **Login or Create a Free Account** to place your order!")
-                if st.button("🔑 Click Here to Login / Register", type="primary", use_container_width=True):
-                    st.session_state.show_auth = True
-                    st.rerun()
-            else:
-                applicable_gateways = [pm for pm in all_payments if str(pm.get("Country")).lower() == target_country.lower()]
-                gateway_map = {f"{pm['MethodName']}": pm for pm in applicable_gateways}
-                payment_options = ["Cash on Delivery (COD)"] + list(gateway_map.keys())
-                c_name = st.text_input("Full Name *", value=st.session_state.cust_name, key="chk_name")
-                c_phone = st.text_input("Mobile Number *", value=st.session_state.cust_user if str(st.session_state.cust_user).isdigit() else "", key="chk_phone")
-                c_city = st.text_input("City / District *", placeholder="e.g., Kathmandu, Kirtipur, Pokhara", key="chk_city")
-                c_addr = st.text_area("Full Delivery Address *", key="chk_addr")
-                pay_m = st.radio(f"Select Payment Method ({target_country}) *", payment_options, key="chk_pay_method")
-                btn_label = "✅ Place COD Order" if pay_m == "Cash on Delivery (COD)" else f"💳 Proceed to {pay_m} Payment Page"
-                if st.button(btn_label, type="primary", use_container_width=True):
-                    if not c_name or not c_phone or not c_city or not c_addr:
-                        st.error("⚠️ Please fill in all required fields!")
-                    else:
-                        seller_groups = {}
-                        for p, q in st.session_state.cart.items():
-                            if p in product_map:
-                                prod = product_map[p]
-                                s_name = str(prod.get("Seller", "NcMart"))
-                                if s_name not in seller_groups:
-                                    seller_groups[s_name] = {"items": [], "sub": 0}
-                                seller_groups[s_name]["items"].append(f"{prod['Name']} (x{q})")
-                                seller_groups[s_name]["sub"] += float(prod["Price"]) * q
-                        seller_orders = {}
-                        idx_count = 1
-                        for s_name, data in seller_groups.items():
-                            s_ship = shipping if idx_count == 1 else 0
-                            seller_orders[s_name] = {
-                                "order_id": f"NCM-{datetime.now().strftime('%H%M%S')}-{idx_count}",
-                                "items_str": ", ".join(data["items"]),
-                                "total": data["sub"] + s_ship
-                            }
-                            idx_count += 1
-                        cust_tag = f"{c_name} [@{st.session_state.cust_user}]"
-                        time_now = datetime.now().strftime("%Y-%m-%d %H:%M")
-                        if pay_m == "Cash on Delivery (COD)":
-                            for s_id, o_info in seller_orders.items():
-                                row_data = [o_info["order_id"], cust_tag, c_phone, c_city, c_addr, o_info["items_str"], o_info["total"], "Cash on Delivery (COD)", "Pending", time_now, s_id]
-                                post_live_data({"sheet": "Orders", "action": "add", "row": row_data})
-                            st.session_state.cart = {}
-                            st.balloons()
-                            st.success("🎉 **COD Order Placed!** Waiting for Seller confirmation.")
+                    # Side-by-side compact Add to Cart & Direct Order Now buttons
+                    b_cart, b_now = st.columns(2)
+                    with b_cart:
+                        if st.button("🛒 Cart", key=f"add_{pid}", use_container_width=True):
+                            st.session_state.cart[pid] = st.session_state.cart.get(pid, 0) + 1
                             st.rerun()
-                        else:
-                            st.session_state.pending_payment_order = {
-                                "gateway_info": gateway_map[pay_m], "grand_total": grand_total, "cust_tag": cust_tag,
-                                "phone": c_phone, "city": c_city, "addr": c_addr, "time": time_now, "seller_orders": seller_orders
-                            }
-                            st.rerun()
+                    with b_now:
+                        if st.button("⚡ Order Now", type="primary", key=f"now_{pid}", use_container_width=True):
+                            st.session_state.direct_order_item = {"pid": pid, "qty": 1}
+                            open_checkout_modal("direct")
 
-# 10. Customer Order Tracking Tab
+# 9. Customer Order Tracking Tab
 if order_tab is not None:
     with order_tab:
         st.subheader(f"📦 Order History for {st.session_state.cust_name}")
