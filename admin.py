@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 # 1. Operation Admin Page Setup
 st.set_page_config(page_title="NcMart Admin Panel - Verification & Operations", page_icon="🛡️", layout="wide")
 
-# 2. Tomar Ager Exact Google Sheet API URL Ekhane Boshao
+# 2. Tomar Exact Google Sheet API URL Ekhane Boshao
 API_URL = "https://script.google.com/macros/s/AKfycbwXCDIDws3oi5DOGNidoZYqUVlOt2r9hMc82eiMvTcakJVVqJl3wdr_OTMv5xMhLIXY/exec"
 
 # Daraz Pro HTML/CSS Theme
@@ -23,7 +23,7 @@ st.markdown("""
     .daraz-nav h2 { color: white !important; margin: 0 !important; font-size: 1.5rem !important; }
     .daraz-nav p { color: #FFF3EC !important; margin: 2px 0 0 0 !important; font-size: 0.85rem !important; }
     .live-dot { height: 10px; width: 10px; background-color: #22c55e; border-radius: 50%; display: inline-block; margin-right: 6px; }
-    .stButton > button { border-radius: 6px !important; font-weight: 600 !important; transition: 0.1s !important; }
+    .stButton > button { border-radius: 6px !important; font-weight: 600 !important; }
     @media (max-width: 768px) {
         .block-container { padding: 1rem 0.7rem !important; }
         div[data-testid="column"] { width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important; }
@@ -32,7 +32,8 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-@st.cache_data(ttl=15, show_spinner=False)
+# Silent 8-second cache (No loading flicker!)
+@st.cache_data(ttl=8, show_spinner=False)
 def fetch_sheet(sheet_name):
     try:
         res = requests.get(f"{API_URL}?sheet={sheet_name}", timeout=8)
@@ -84,7 +85,7 @@ if not st.session_state.op_admin_user:
 # 4. Admin Header
 h1, h2 = st.columns([5.5, 1])
 with h1:
-    st.markdown(f'<div class="daraz-nav"><h2>🛡️ NcMart Operations & Verification Admin</h2><p><span class="live-dot"></span>Auto-Sync Live | Moderator: <b>{st.session_state.op_admin_user}</b></p></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="daraz-nav"><h2>🛡️ NcMart Operations & Verification Admin</h2><p><span class="live-dot"></span>Smooth Auto-Sync Live | Moderator: <b>{st.session_state.op_admin_user}</b></p></div>', unsafe_allow_html=True)
 with h2:
     st.write("")
     if st.button("🚪 Logout", use_container_width=True):
@@ -92,10 +93,9 @@ with h2:
         st.query_params.clear()
         st.rerun()
 
-# 5. Live Auto-Refreshing Admin Queue (Updates every 4 seconds without refresh!)
-@st.fragment(run_every=4)
+# 5. Smooth Silent Auto-Sync Queue (No st.cache_data.clear() inside!)
+@st.fragment(run_every=8)
 def admin_live_queue():
-    st.cache_data.clear()
     data_map = fetch_all_parallel(["Settings", "Users", "Products", "Orders"])
     settings_data = data_map["Settings"]
     users_data = data_map["Users"]

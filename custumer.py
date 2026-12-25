@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 # 1. Consumer Website Page Setup
 st.set_page_config(page_title="NcMart - Online Shopping Mega Store", page_icon="🛍️", layout="wide")
 
-# 2. Tomar Ager Exact Google Sheet API URL Ekhane Boshao
+# 2. Tomar Exact Google Sheet API URL Ekhane Boshao
 API_URL = "https://script.google.com/macros/s/AKfycbwXCDIDws3oi5DOGNidoZYqUVlOt2r9hMc82eiMvTcakJVVqJl3wdr_OTMv5xMhLIXY/exec"
 
 # Daraz Pro HTML/CSS Design
@@ -26,7 +26,7 @@ st.markdown("""
     .daraz-banner p { color: #FFF3EC !important; margin: 4px 0 0 0 !important; font-size: 0.9rem !important; }
     .price-tag { color: #F85606; font-size: 1.35rem; font-weight: 800; margin: 4px 0; }
     .disc-badge { background-color: #FFF0E8; color: #F85606; padding: 2px 6px; border-radius: 4px; font-weight: 700; font-size: 0.8rem; }
-    .stButton > button { border-radius: 6px !important; font-weight: 600 !important; transition: 0.08s !important; }
+    .stButton > button { border-radius: 6px !important; font-weight: 600 !important; }
     @media (max-width: 768px) {
         .block-container { padding: 1rem 0.7rem !important; }
         div[data-testid="column"] { width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important; }
@@ -71,7 +71,7 @@ if "show_auth" not in st.session_state:
 if "pending_payment_order" not in st.session_state:
     st.session_state.pending_payment_order = None
 
-# 4. Parallel Load Store Data (Fast 1-shot fetch)
+# 4. Parallel Load Store Data
 data_map = fetch_all_parallel(["Settings", "Products", "PaymentMethods"])
 settings_dict = {str(item["Key"]): str(item["Value"]) for item in data_map["Settings"] if "Key" in item}
 
@@ -319,50 +319,3 @@ with store_tab:
                         for p, q in st.session_state.cart.items():
                             if p in product_map:
                                 prod = product_map[p]
-                                s_name = str(prod.get("Seller", "NcMart"))
-                                if s_name not in seller_groups:
-                                    seller_groups[s_name] = {"items": [], "sub": 0}
-                                seller_groups[s_name]["items"].append(f"{prod['Name']} (x{q})")
-                                seller_groups[s_name]["sub"] += float(prod["Price"]) * q
-                        seller_orders = {}
-                        idx_count = 1
-                        for s_name, data in seller_groups.items():
-                            s_ship = shipping if idx_count == 1 else 0
-                            seller_orders[s_name] = {
-                                "order_id": f"NCM-{datetime.now().strftime('%H%M%S')}-{idx_count}",
-                                "items_str": ", ".join(data["items"]),
-                                "total": data["sub"] + s_ship
-                            }
-                            idx_count += 1
-                        cust_tag = f"{c_name} [@{st.session_state.cust_user}]"
-                        time_now = datetime.now().strftime("%Y-%m-%d %H:%M")
-                        if pay_m == "Cash on Delivery (COD)":
-                            for s_id, o_info in seller_orders.items():
-                                row_data = [o_info["order_id"], cust_tag, c_phone, c_city, c_addr, o_info["items_str"], o_info["total"], "Cash on Delivery (COD)", "Pending", time_now, s_id]
-                                post_live_data({"sheet": "Orders", "action": "add", "row": row_data})
-                            st.session_state.cart = {}
-                            st.balloons()
-                            st.success("🎉 **COD Order Placed!** Waiting for Seller confirmation.")
-                            st.rerun()
-                        else:
-                            st.session_state.pending_payment_order = {
-                                "gateway_info": gateway_map[pay_m], "grand_total": grand_total, "cust_tag": cust_tag,
-                                "phone": c_phone, "city": c_city, "addr": c_addr, "time": time_now, "seller_orders": seller_orders
-                            }
-                            st.rerun()
-
-# 10. Auto-Refreshing Customer Order Tracking Tab
-if order_tab is not None:
-    with order_tab:
-        @st.fragment(run_every=5)
-        def customer_live_orders():
-            st.cache_data.clear()
-            all_orders = fetch_sheet("Orders")
-            my_orders = [o for o in all_orders if f"[@{st.session_state.cust_user}]" in str(o.get("CustomerName", ""))]
-            st.subheader(f"📦 Live Order Tracking for {st.session_state.cust_name}")
-            if len(my_orders) == 0:
-                st.info("You haven't placed any orders yet.")
-            else:
-                for o in reversed(my_orders):
-                    st.info(f"**Order ID:** `{o.get('OrderID')}` | **Items:** {o.get('Items')} | **Total:** {CURRENCY} {o.get('Total')} | **Payment:** {o.get('Payment')} | **Status:** **{o.get('Status')}**")
-        customer_live_orders()

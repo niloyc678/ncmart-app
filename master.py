@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 # 1. Master Admin Page Setup
 st.set_page_config(page_title="NcMart Master Admin HQ", page_icon="👑", layout="wide")
 
-# 2. Exact Google Sheet API URL
+# 2. Tomar Exact Google Sheet API URL Ekhane Boshao
 API_URL = "https://script.google.com/macros/s/AKfycbwXCDIDws3oi5DOGNidoZYqUVlOt2r9hMc82eiMvTcakJVVqJl3wdr_OTMv5xMhLIXY/exec"
 
 # Daraz Pro HTML/CSS Theme
@@ -20,16 +20,13 @@ st.markdown("""
         padding: 14px 22px;
         border-radius: 10px;
         color: white;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
         margin-bottom: 12px;
         box-shadow: 0 4px 12px rgba(248, 86, 6, 0.25);
     }
     .daraz-nav h2 { color: white !important; margin: 0 !important; font-size: 1.5rem !important; }
     .daraz-nav p { color: #FFF3EC !important; margin: 2px 0 0 0 !important; font-size: 0.85rem !important; }
     .live-dot { height: 10px; width: 10px; background-color: #22c55e; border-radius: 50%; display: inline-block; margin-right: 6px; }
-    .stButton > button { border-radius: 6px !important; font-weight: 600 !important; transition: 0.1s !important; }
+    .stButton > button { border-radius: 6px !important; font-weight: 600 !important; }
     div[data-testid="stMetric"] {
         background: #FFF8F5;
         border: 1px solid #FFD8C4;
@@ -44,8 +41,8 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# Ultra-Fast Single & Parallel Fetch (100ms instant cache)
-@st.cache_data(ttl=15, show_spinner=False)
+# Silent 8-second cache (No loading flicker!)
+@st.cache_data(ttl=8, show_spinner=False)
 def fetch_sheet(sheet_name):
     try:
         res = requests.get(f"{API_URL}?sheet={sheet_name}", timeout=8)
@@ -83,7 +80,7 @@ if "master_logged_in" not in st.session_state:
     st.session_state.master_logged_in = (st.query_params.get("m_auth") == "1")
 
 if not st.session_state.master_logged_in:
-    st.markdown('<div class="daraz-nav"><div><h2>👑 NcMart Master Admin Portal</h2><p>Restricted Access: Platform Owner HQ Only</p></div></div>', unsafe_allow_html=True)
+    st.markdown('<div class="daraz-nav"><h2>👑 NcMart Master Admin Portal</h2><p>Restricted Access: Platform Owner HQ Only</p></div>', unsafe_allow_html=True)
     c1, c2, c3 = st.columns([1, 2, 1])
     with c2:
         with st.form("master_login"):
@@ -104,7 +101,7 @@ if not st.session_state.master_logged_in:
 # 4. Header & Logout
 h1, h2 = st.columns([5.5, 1])
 with h1:
-    st.markdown('<div class="daraz-nav"><div><h2>👑 NcMart Master Admin HQ</h2><p><span class="live-dot"></span>Live Real-Time Sync Active</p></div></div>', unsafe_allow_html=True)
+    st.markdown('<div class="daraz-nav"><h2>👑 NcMart Master Admin HQ</h2><p><span class="live-dot"></span>Smooth Real-Time Sync Active</p></div>', unsafe_allow_html=True)
 with h2:
     st.write("")
     if st.button("🚪 Logout", use_container_width=True):
@@ -112,10 +109,9 @@ with h2:
         st.query_params.clear()
         st.rerun()
 
-# 5. Live Auto-Refreshing Dashboard Fragment (No page reload, no logout!)
-@st.fragment(run_every=5)
+# 5. Smooth Silent Auto-Sync Fragment (No st.cache_data.clear() inside!)
+@st.fragment(run_every=8)
 def master_live_dashboard():
-    st.cache_data.clear()
     data_map = fetch_all_parallel(["Settings", "Users", "Products", "Orders", "PaymentMethods"])
     settings_data = data_map["Settings"]
     users_data = data_map["Users"]

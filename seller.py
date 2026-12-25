@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 # 1. Seller Portal Page Setup
 st.set_page_config(page_title="NcMart Seller Center - Shop Portal", page_icon="🏪", layout="wide")
 
-# 2. Tomar Ager Exact Google Sheet API URL Ekhane Boshao
+# 2. Tomar Exact Google Sheet API URL Ekhane Boshao
 API_URL = "https://script.google.com/macros/s/AKfycbwXCDIDws3oi5DOGNidoZYqUVlOt2r9hMc82eiMvTcakJVVqJl3wdr_OTMv5xMhLIXY/exec"
 
 # Daraz Pro Seller Center CSS
@@ -27,7 +27,7 @@ st.markdown("""
     .daraz-nav h2 { color: white !important; margin: 0 !important; font-size: 1.5rem !important; }
     .daraz-nav p { color: #FFF3EC !important; margin: 2px 0 0 0 !important; font-size: 0.85rem !important; }
     .live-dot { height: 10px; width: 10px; background-color: #22c55e; border-radius: 50%; display: inline-block; margin-right: 6px; }
-    .stButton > button { border-radius: 6px !important; font-weight: 600 !important; transition: 0.1s !important; }
+    .stButton > button { border-radius: 6px !important; font-weight: 600 !important; }
     @media (max-width: 768px) {
         .block-container { padding: 1rem 0.7rem !important; }
         div[data-testid="column"] { width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important; }
@@ -36,7 +36,8 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-@st.cache_data(ttl=15, show_spinner=False)
+# Silent 8-second cache (No loading flicker!)
+@st.cache_data(ttl=8, show_spinner=False)
 def fetch_sheet(sheet_name):
     try:
         res = requests.get(f"{API_URL}?sheet={sheet_name}", timeout=8)
@@ -125,7 +126,7 @@ if not st.session_state.seller_user:
 # 5. Seller Dashboard Header
 h1, h2 = st.columns([5.5, 1])
 with h1:
-    st.markdown(f'<div class="daraz-nav"><h2>🏪 {st.session_state.seller_shop} (Seller Dashboard)</h2><p><span class="live-dot"></span>Auto-Sync Live | Account: <b>{st.session_state.seller_user}</b></p></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="daraz-nav"><h2>🏪 {st.session_state.seller_shop} (Seller Dashboard)</h2><p><span class="live-dot"></span>Smooth Auto-Sync Live | Account: <b>{st.session_state.seller_user}</b></p></div>', unsafe_allow_html=True)
 with h2:
     st.write("")
     if st.button("🚪 Logout", use_container_width=True):
@@ -134,7 +135,7 @@ with h2:
         st.query_params.clear()
         st.rerun()
 
-# 6. Seller Control Tabs (Add product is outside fragment so form never resets while typing!)
+# 6. Seller Control Tabs
 t1, t2, t3 = st.tabs([
     "➕ Add New Product",
     "📦 My Products (Live Status)",
@@ -168,12 +169,11 @@ with t1:
                     "row": [prod_id, st.session_state.seller_user, p_name, p_cat, p_old, p_price, p_stock, p_desc, encoded_img, "Pending", "Default"]
                 }
                 if post_live_data(payload):
-                    st.success(f"🎉 **{p_name}** submitted! Admin will see it automatically in 4 seconds.")
+                    st.success(f"🎉 **{p_name}** submitted! Admin will see it automatically.")
 
-# Auto-refreshing fragment for Products & Orders (Form typing won't be interrupted!)
-@st.fragment(run_every=4)
+# Smooth Silent Auto-Sync Fragment (No st.cache_data.clear() inside!)
+@st.fragment(run_every=8)
 def seller_live_sync():
-    st.cache_data.clear()
     data_map = fetch_all_parallel(["Settings", "Products", "Orders"])
     settings_dict = {str(item["Key"]): str(item["Value"]) for item in data_map["Settings"] if "Key" in item}
     curr = settings_dict.get("currency", "Rs.")
