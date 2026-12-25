@@ -1,5 +1,5 @@
-<meta name="google-site-verification" content="p2pHjBirXtSetfmLZY2M7h_qwnrzIyxOL44eaZyA0EM" />
 google verification
+<meta name="google-site-verification" content="jAL36Tff4UQJWZK_f2QV3fj5Fj3aaYgAgosmMs9HzDo" />
 
 sheet verification
 API_URL = "https://google.com"
