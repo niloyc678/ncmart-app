@@ -1,6 +1,7 @@
 import streamlit as st
 import requests
 import json
+import time
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 
@@ -35,9 +36,18 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# 100ms Instant Cache (Zero auto-reload!)
+# 100ms Instant Cache
 @st.cache_data(ttl=60, show_spinner=False)
 def fetch_sheet(sheet_name):
+    try:
+        res = requests.get(f"{API_URL}?sheet={sheet_name}", timeout=8)
+        if res.status_code == 200:
+            return res.json()
+    except Exception:
+        pass
+    return []
+
+def fetch_sheet_fresh(sheet_name):
     try:
         res = requests.get(f"{API_URL}?sheet={sheet_name}", timeout=8)
         if res.status_code == 200:
@@ -158,7 +168,7 @@ if st.session_state.show_auth and not st.session_state.cust_user:
                                 if post_live_data({"sheet": "Users", "action": "add", "row": [r_user, r_pass, "Customer", r_name, "Active"]}):
                                     st.success("🎉 Registration Successful! Switch to Login tab.")
 
-# 7. DIGITAL PAYMENT GATEWAY PAGE
+# 7. DIGITAL PAYMENT GATEWAY PAGE (WITH 5-MINUTE REAL-TIME SMS TRX MATCHING)
 if st.session_state.pending_payment_order is not None:
     p_data = st.session_state.pending_payment_order
     pm_info = p_data["gateway_info"]
@@ -174,25 +184,80 @@ if st.session_state.pending_payment_order is not None:
     with pay_c2:
         st.subheader("Complete Payment & Verify Transaction")
         st.write(f"1. Send exactly **{CURRENCY} {p_data['grand_total']:,.0f}** to the NcMart account shown on the left.")
-        st.write("2. Enter your **Transaction ID / UTR / Reference Number** below to confirm your order immediately:")
+        st.write("2. Enter your **Transaction ID / UTR / Reference Number** below (Verification takes **3 to 5 minutes**):")
         trx_code = st.text_input("Transaction ID / UTR / Reference Code *", placeholder="e.g., 0A9B8C7D6E", key="trx_input_box")
         b_pay1, b_pay2 = st.columns(2)
+        
         if b_pay1.button("✅ Verify Payment & Confirm Order", type="primary", use_container_width=True):
-            if len(trx_code.strip()) < 4:
+            clean_input = trx_code.strip().upper()
+            if len(clean_input) < 4:
                 st.error("⚠️ Please enter a valid Transaction ID!")
             else:
-                for seller_id, order_info in p_data["seller_orders"].items():
-                    row_data = [
-                        order_info["order_id"], p_data["cust_tag"], p_data["phone"], p_data["city"], p_data["addr"],
-                        order_info["items_str"], order_info["total"], f"{pm_info['MethodName']} (Paid | Trx: {trx_code})",
-                        "Confirmed", p_data["time"], seller_id
-                    ]
-                    post_live_data({"sheet": "Orders", "action": "add", "row": row_data})
-                st.session_state.cart = {}
-                st.session_state.pending_payment_order = None
-                st.balloons()
-                st.success("🎉 **Payment Verified & Order Automatically Confirmed!** Seller has been notified.")
-                st.rerun()
+                status_box = st.empty()
+                prog_bar = st.progress(0)
+                matched_row = None
+                max_wait_sec = 300  # 5 minutes = 300 seconds
+                check_interval = 10 # Check every 10 seconds
+                
+                for elapsed in range(0, max_wait_sec + 1, check_interval):
+                    rem_sec = max_wait_sec - elapsed
+                    mins, secs = divmod(rem_sec, 60)
+                    status_box.warning(f"⏳ **Verifying Transaction `{clean_input}` with NcMart HQ...** Please wait **3 to 5 minutes** while we confirm your SMS receipt. (**{mins:02d}:{secs:02d}** remaining)")
+                    prog_bar.progress(min(int((elapsed / max_wait_sec) * 100), 100))
+                    
+                    # Check Transactions sheet in real time
+                    all_trx = fetch_sheet_fresh("Transactions")
+                    for tx in all_trx:
+                        db_trx = str(tx.get("TrxID", "")).strip().upper()
+                        db_status = str(tx.get("Status", "")).strip()
+                        db_amt = float(tx.get("Amount", 0)) if str(tx.get("Amount", "0")).replace('.','',1).isdigit() else 0
+                        
+                        if db_trx == clean_input and db_status == "Unused":
+                            if db_amt == 0 or abs(db_amt - float(p_data["grand_total"])) < 1:
+                                matched_row = tx
+                                break
+                    
+                    if matched_row is not None:
+                        break
+                    if elapsed < max_wait_sec:
+                        time.sleep(check_interval)
+                
+                prog_bar.empty()
+                if matched_row is not None:
+                    first_order_id = list(p_data["seller_orders"].values())[0]["order_id"]
+                    # Mark Trx ID as Used so nobody can reuse it
+                    post_live_data({
+                        "sheet": "Transactions",
+                        "action": "updateCell",
+                        "rowIndex": matched_row["_rowIndex"],
+                        "colIndex": 4,
+                        "value": "Used"
+                    })
+                    post_live_data({
+                        "sheet": "Transactions",
+                        "action": "updateCell",
+                        "rowIndex": matched_row["_rowIndex"],
+                        "colIndex": 5,
+                        "value": first_order_id
+                    })
+                    # Save Confirmed Order(s)
+                    for seller_id, order_info in p_data["seller_orders"].items():
+                        row_data = [
+                            order_info["order_id"], p_data["cust_tag"], p_data["phone"], p_data["city"], p_data["addr"],
+                            order_info["items_str"], order_info["total"], f"{pm_info['MethodName']} (Paid | Trx: {clean_input})",
+                            "Confirmed", p_data["time"], seller_id
+                        ]
+                        post_live_data({"sheet": "Orders", "action": "add", "row": row_data})
+                    
+                    st.session_state.cart = {}
+                    st.session_state.pending_payment_order = None
+                    st.balloons()
+                    st.success("🎉 **Payment Verified & Order Automatically Confirmed!** Seller has been notified.")
+                    time.sleep(2)
+                    st.rerun()
+                else:
+                    status_box.error(f"❌ **Invalid Trx ID (`{clean_input}`) or Verification Timeout!** No matching payment was found within 5 minutes. Please check your Transaction ID and try again.")
+                    
         if b_pay2.button("❌ Cancel Payment", use_container_width=True):
             st.session_state.pending_payment_order = None
             st.rerun()
@@ -255,7 +320,7 @@ with store_tab:
                         st.session_state.cart[pid] = st.session_state.cart.get(pid, 0) + 1
                         st.rerun()
 
-    # 9. Shopping Cart & Checkout (100ms Instant Updates!)
+    # 9. Shopping Cart & Checkout
     if total_items > 0:
         st.markdown("---")
         st.header("🛍️ Shopping Cart & Checkout")
@@ -330,4 +395,35 @@ with store_tab:
                             s_ship = shipping if idx_count == 1 else 0
                             seller_orders[s_name] = {
                                 "order_id": f"NCM-{datetime.now().strftime('%H%M%S')}-{idx_count}",
-                                "items_str": ", ".join
+                                "items_str": ", ".join(data["items"]),
+                                "total": data["sub"] + s_ship
+                            }
+                            idx_count += 1
+                        cust_tag = f"{c_name} [@{st.session_state.cust_user}]"
+                        time_now = datetime.now().strftime("%Y-%m-%d %H:%M")
+                        if pay_m == "Cash on Delivery (COD)":
+                            for s_id, o_info in seller_orders.items():
+                                row_data = [o_info["order_id"], cust_tag, c_phone, c_city, c_addr, o_info["items_str"], o_info["total"], "Cash on Delivery (COD)", "Pending", time_now, s_id]
+                                post_live_data({"sheet": "Orders", "action": "add", "row": row_data})
+                            st.session_state.cart = {}
+                            st.balloons()
+                            st.success("🎉 **COD Order Placed!** Waiting for Seller confirmation.")
+                            st.rerun()
+                        else:
+                            st.session_state.pending_payment_order = {
+                                "gateway_info": gateway_map[pay_m], "grand_total": grand_total, "cust_tag": cust_tag,
+                                "phone": c_phone, "city": c_city, "addr": c_addr, "time": time_now, "seller_orders": seller_orders
+                            }
+                            st.rerun()
+
+# 10. Customer Order Tracking Tab
+if order_tab is not None:
+    with order_tab:
+        st.subheader(f"📦 Order History for {st.session_state.cust_name}")
+        all_orders = fetch_sheet("Orders")
+        my_orders = [o for o in all_orders if f"[@{st.session_state.cust_user}]" in str(o.get("CustomerName", ""))]
+        if len(my_orders) == 0:
+            st.info("You haven't placed any orders yet.")
+        else:
+            for o in reversed(my_orders):
+                st.info(f"**Order ID:** `{o.get('OrderID')}` | **Items:** {o.get('Items')} | **Total:** {CURRENCY} {o.get('Total')} | **Payment:** {o.get('Payment')} | **Status:** **{o.get('Status')}**")

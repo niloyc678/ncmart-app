@@ -4,6 +4,7 @@ import json
 import base64
 from PIL import Image
 import io
+from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 
 # 1. Master Admin Page Setup
@@ -40,7 +41,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# 100ms Instant Cache (No background auto-reload!)
+# 100ms Instant Cache (No auto-reload!)
 @st.cache_data(ttl=60, show_spinner=False)
 def fetch_sheet(sheet_name):
     try:
@@ -100,7 +101,7 @@ if not st.session_state.master_logged_in:
 # 4. Header, Sync & Logout
 h1, h2, h3 = st.columns([4.8, 1.1, 1.1])
 with h1:
-    st.markdown('<div class="daraz-nav"><h2>👑 NcMart Master Admin HQ</h2><p>Fast Control Center | Click Sync Live for instant updates</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="daraz-nav"><h2>👑 NcMart Master Admin HQ</h2><p>Fast Control Center | Enter SMS Trx IDs to verify customer payments</p></div>', unsafe_allow_html=True)
 with h2:
     st.write("")
     if st.button("🔄 Sync Live", type="primary", use_container_width=True):
@@ -113,13 +114,14 @@ with h3:
         st.query_params.clear()
         st.rerun()
 
-# 5. Fast Parallel Load (Zero Auto-Refresh!)
-data_map = fetch_all_parallel(["Settings", "Users", "Products", "Orders", "PaymentMethods"])
+# 5. Fast Parallel Load
+data_map = fetch_all_parallel(["Settings", "Users", "Products", "Orders", "PaymentMethods", "Transactions"])
 settings_data = data_map["Settings"]
 users_data = data_map["Users"]
 products_data = data_map["Products"]
 orders_data = data_map["Orders"]
 payments_data = data_map["PaymentMethods"]
+trx_data = data_map["Transactions"]
 
 settings_dict = {str(item["Key"]): str(item["Value"]) for item in settings_data if "Key" in item}
 curr = settings_dict.get("currency", "Rs.")
@@ -129,12 +131,13 @@ m1, m2, m3, m4 = st.columns(4)
 total_rev = sum(float(o.get("Total", 0)) for o in orders_data if str(o.get("Total", "")).replace('.','',1).isdigit())
 m1.metric("👥 Staff & Sellers", len(users_data))
 m2.metric("📦 Total Products", len(products_data))
-m3.metric("🏦 Saved Accounts", len(payments_data))
+m3.metric("💳 Saved Trx IDs", len(trx_data))
 m4.metric("💰 Total Sales", f"{curr} {total_rev:,.0f}")
 
 st.divider()
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
+tab_trx, tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    "💳 Verify Trx IDs",
     "🏦 Account Details",
     "💱 Global Currency",
     "🚚 Delivery Settings",
@@ -142,6 +145,57 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "📊 Live Overview"
 ])
 
+# --- NEW TAB: ENTER & MANAGE SMS TRANSACTION IDs ---
+with tab_trx:
+    st.subheader("💳 Enter Received Payment Transaction ID (From Phone SMS)")
+    tx_c1, tx_c2 = st.columns([1.6, 2.4])
+    
+    with tx_c1:
+        st.markdown("### ➕ Enter New Trx")
+        with st.form("enter_new_trx_form", clear_on_submit=True):
+            new_trx_id = st.text_input("Enter New Trx ID *", placeholder="e.g., 0A9B8C7D")
+            trx_amount = st.number_input(f"Received Amount ({curr}) (0 = Any)", min_value=0, value=0, step=10)
+            trx_method = st.text_input("Payment Method (Optional)", placeholder="e.g., eSewa, Khalti, Bank")
+            
+            if st.form_submit_button("💾 Save New Trx ID", type="primary", use_container_width=True):
+                clean_trx = new_trx_id.strip().upper()
+                if len(clean_trx) < 4:
+                    st.error("⚠️ Please enter a valid Transaction ID!")
+                else:
+                    st.cache_data.clear()
+                    existing_trx = fetch_sheet("Transactions")
+                    if any(str(t.get("TrxID", "")).strip().upper() == clean_trx for t in existing_trx):
+                        st.error("❌ This Trx ID is already saved in the sheet!")
+                    else:
+                        time_now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                        row_payload = [clean_trx, str(trx_amount), trx_method.strip() or "Digital", "Unused", "", time_now]
+                        if post_live_data({"sheet": "Transactions", "action": "add", "row": row_payload}):
+                            st.success(f"✅ **Trx ID `{clean_trx}` Saved!** Customer checkout will match and confirm automatically.")
+                            st.rerun()
+
+    with tx_c2:
+        st.markdown("### 📋 Saved Transaction IDs in Google Sheet")
+        if len(trx_data) == 0:
+            st.info("No Transaction IDs saved yet. When you receive a payment SMS, enter the Trx ID on the left.")
+        else:
+            for t in reversed(trx_data):
+                t1, t2, t3, t4 = st.columns([2.2, 1.8, 2, 1])
+                t_id = str(t.get("TrxID", ""))
+                t_amt = str(t.get("Amount", "0"))
+                t_st = str(t.get("Status", "Unused"))
+                t1.markdown(f"**`{t_id}`**")
+                t1.caption(f"Method: {t.get('Method')} | {t.get('AddedTime')}")
+                t2.write(f"Amt: **{curr} {t_amt}**" if t_amt != "0" else "Amt: **Any**")
+                if t_st == "Unused":
+                    t3.success("🟢 Unused (Ready)")
+                else:
+                    t3.warning(f"🔒 Used ({t.get('UsedByOrder')})")
+                if t4.button("🗑️", key=f"del_tx_{t['_rowIndex']}"):
+                    post_live_data({"sheet": "Transactions", "action": "deleteRow", "rowIndex": t["_rowIndex"]})
+                    st.rerun()
+                st.divider()
+
+# --- TAB 1: ACCOUNT DETAILS ---
 with tab1:
     ac_col1, ac_col2 = st.columns([1.6, 2.4])
     with ac_col1:
@@ -184,6 +238,7 @@ with tab1:
                         st.rerun()
                 st.divider()
 
+# --- TAB 2: GLOBAL CURRENCY ---
 with tab2:
     st.subheader("💱 1. Store Currency Setting")
     curr_row = next((s for s in settings_data if str(s.get("Key")) == "currency"), None)
@@ -237,6 +292,7 @@ with tab2:
             mc3.write("🟢 Showing on Consumer Site" if is_on else "⚪ Hidden")
             st.divider()
 
+# --- TAB 3: DELIVERY SETTINGS ---
 with tab3:
     st.subheader("🚚 Store Delivery Charge & Free Shipping Rules")
     del_charge_row = next((s for s in settings_data if str(s.get("Key")) == "delivery_charge"), None)
@@ -258,6 +314,7 @@ with tab3:
                 post_live_data({"sheet": "Settings", "action": "add", "row": ["free_delivery_limit", str(new_free_limit)]})
             st.rerun()
 
+# --- TAB 4: SELLERS & ADMINS ---
 with tab4:
     col_add, col_list = st.columns([1.5, 2.5])
     with col_add:
@@ -289,6 +346,7 @@ with tab4:
                         st.rerun()
             st.divider()
 
+# --- TAB 5: LIVE OVERVIEW ---
 with tab5:
     st.subheader("📦 All Products")
     st.dataframe(products_data, use_container_width=True)
