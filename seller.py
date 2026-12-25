@@ -26,7 +26,6 @@ st.markdown("""
     }
     .daraz-nav h2 { color: white !important; margin: 0 !important; font-size: 1.5rem !important; }
     .daraz-nav p { color: #FFF3EC !important; margin: 2px 0 0 0 !important; font-size: 0.85rem !important; }
-    .live-dot { height: 10px; width: 10px; background-color: #22c55e; border-radius: 50%; display: inline-block; margin-right: 6px; }
     .stButton > button { border-radius: 6px !important; font-weight: 600 !important; }
     @media (max-width: 768px) {
         .block-container { padding: 1rem 0.7rem !important; }
@@ -36,8 +35,8 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# Silent 8-second cache (No loading flicker!)
-@st.cache_data(ttl=8, show_spinner=False)
+# 100ms Instant Cache (Zero auto-reload!)
+@st.cache_data(ttl=60, show_spinner=False)
 def fetch_sheet(sheet_name):
     try:
         res = requests.get(f"{API_URL}?sheet={sheet_name}", timeout=8)
@@ -123,11 +122,24 @@ if not st.session_state.seller_user:
                                 st.success("🎉 **Registration Submitted!** Please wait **3 to 4 hours** for Admin approval.")
     st.stop()
 
-# 5. Seller Dashboard Header
-h1, h2 = st.columns([5.5, 1])
+# 5. Fast Parallel Load (Zero Auto-Refresh!)
+data_map = fetch_all_parallel(["Settings", "Products", "Orders"])
+settings_dict = {str(item["Key"]): str(item["Value"]) for item in data_map["Settings"] if "Key" in item}
+curr = settings_dict.get("currency", "Rs.")
+
+my_products = [p for p in data_map["Products"] if str(p.get("Seller")) == st.session_state.seller_user]
+my_orders = [o for o in data_map["Orders"] if str(o.get("Seller")) == st.session_state.seller_user]
+
+# 6. Seller Dashboard Header
+h1, h2, h3 = st.columns([4.8, 1.1, 1.1])
 with h1:
-    st.markdown(f'<div class="daraz-nav"><h2>🏪 {st.session_state.seller_shop} (Seller Dashboard)</h2><p><span class="live-dot"></span>Smooth Auto-Sync Live | Account: <b>{st.session_state.seller_user}</b></p></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="daraz-nav"><h2>🏪 {st.session_state.seller_shop} (Seller Dashboard)</h2><p>Account: <b>{st.session_state.seller_user}</b> | Currency: <b>{curr}</b></p></div>', unsafe_allow_html=True)
 with h2:
+    st.write("")
+    if st.button("🔄 Sync Live", type="primary", use_container_width=True):
+        st.cache_data.clear()
+        st.rerun()
+with h3:
     st.write("")
     if st.button("🚪 Logout", use_container_width=True):
         st.session_state.seller_user = None
@@ -135,16 +147,22 @@ with h2:
         st.query_params.clear()
         st.rerun()
 
-# 6. Seller Control Tabs
+# 7. Order Alerts
+confirmed_orders = [o for o in my_orders if o.get("Status") == "Confirmed"]
+cod_pending_orders = [o for o in my_orders if o.get("Status") == "Pending"]
+if len(confirmed_orders) > 0:
+    st.success(f"🔔 **NEW CONFIRMED ORDER:** {len(confirmed_orders)} Confirmed Order(s) ready for packing!")
+if len(cod_pending_orders) > 0:
+    st.warning(f"📞 **ACTION REQUIRED (COD):** {len(cod_pending_orders)} Cash on Delivery Order(s) waiting for confirmation!")
+
+# 8. Seller Control Tabs
 t1, t2, t3 = st.tabs([
     "➕ Add New Product",
-    "📦 My Products (Live Status)",
-    "🚚 My Shop Orders (Live)"
+    f"📦 My Products ({len(my_products)})",
+    f"🚚 My Shop Orders ({len(my_orders)})"
 ])
 
 with t1:
-    settings_init = fetch_sheet("Settings")
-    curr_init = next((str(i["Value"]) for i in settings_init if str(i.get("Key")) == "currency"), "Rs.")
     st.subheader("➕ Submit Product with Device Photo")
     with st.form("seller_add_prod", clear_on_submit=True):
         c1, c2 = st.columns(2)
@@ -153,8 +171,8 @@ with t1:
             p_cat = st.selectbox("Category *", ["Electronics", "Fashion", "Home & Living", "Gadgets", "Accessories"])
             p_stock = st.number_input("Stock Quantity *", min_value=1, value=10)
         with c2:
-            p_old = st.number_input(f"Regular Price ({curr_init}) *", min_value=1, value=1500)
-            p_price = st.number_input(f"Selling Price ({curr_init}) *", min_value=1, value=1200)
+            p_old = st.number_input(f"Regular Price ({curr}) *", min_value=1, value=1500)
+            p_price = st.number_input(f"Selling Price ({curr}) *", min_value=1, value=1200)
             p_file = st.file_uploader("Upload Product Photo from Device *", type=["jpg", "jpeg", "png", "webp"])
         p_desc = st.text_area("Product Description *")
         if st.form_submit_button("✅ Submit Product", type="primary", use_container_width=True):
@@ -169,81 +187,63 @@ with t1:
                     "row": [prod_id, st.session_state.seller_user, p_name, p_cat, p_old, p_price, p_stock, p_desc, encoded_img, "Pending", "Default"]
                 }
                 if post_live_data(payload):
-                    st.success(f"🎉 **{p_name}** submitted! Admin will see it automatically.")
+                    st.success(f"🎉 **{p_name}** submitted! Sent to Admin.")
+                    st.rerun()
 
-# Smooth Silent Auto-Sync Fragment (No st.cache_data.clear() inside!)
-@st.fragment(run_every=8)
-def seller_live_sync():
-    data_map = fetch_all_parallel(["Settings", "Products", "Orders"])
-    settings_dict = {str(item["Key"]): str(item["Value"]) for item in data_map["Settings"] if "Key" in item}
-    curr = settings_dict.get("currency", "Rs.")
+with t2:
+    st.subheader(f"📦 Your Listed Products ({len(my_products)})")
+    if len(my_products) == 0:
+        st.info("You haven't added any products yet.")
+    else:
+        for p in reversed(my_products):
+            col_i, col_d, col_s = st.columns([1.2, 4, 1.8])
+            img_src = str(p.get("Image", ""))
+            if img_src.startswith("data:image") or img_src.startswith("http"):
+                col_i.image(img_src, use_container_width=True)
+            else:
+                col_i.write("🖼️ No Image")
+            col_d.markdown(f"**{p.get('Name')}** ({p.get('Category')})")
+            col_d.write(f"Price: **{curr} {p.get('Price')}** (Old: ~~{curr} {p.get('OldPrice')}~~) | Stock: {p.get('Stock')}")
+            col_d.caption(p.get("Desc"))
+            status = p.get("Status")
+            if status == "Approved":
+                col_s.success("🟢 Live on Store")
+            elif status == "Pending":
+                col_s.warning("🟡 Pending Check")
+            else:
+                col_s.error("🔴 Rejected")
+            st.divider()
 
-    my_products = [p for p in data_map["Products"] if str(p.get("Seller")) == st.session_state.seller_user]
-    my_orders = [o for o in data_map["Orders"] if str(o.get("Seller")) == st.session_state.seller_user]
-
-    with t2:
-        st.subheader(f"📦 Your Listed Products ({len(my_products)})")
-        if len(my_products) == 0:
-            st.info("You haven't added any products yet.")
-        else:
-            for p in reversed(my_products):
-                col_i, col_d, col_s = st.columns([1.2, 4, 1.8])
-                img_src = str(p.get("Image", ""))
-                if img_src.startswith("data:image") or img_src.startswith("http"):
-                    col_i.image(img_src, use_container_width=True)
+with t3:
+    st.subheader(f"🚚 Orders Received ({len(my_orders)})")
+    if len(my_orders) == 0:
+        st.info("No orders received for your shop yet.")
+    else:
+        for o in reversed(my_orders):
+            oc1, oc2, oc3 = st.columns([3, 3, 2])
+            with oc1:
+                st.markdown(f"**Order ID:** `{o.get('OrderID')}`")
+                st.write(f"👤 **{o.get('CustomerName')}**")
+                st.write(f"📞 **{o.get('Phone')}** | 📍 {o.get('City')}, {o.get('Address')}")
+            with oc2:
+                st.write(f"🛍️ **Items:** {o.get('Items')}")
+                st.write(f"💰 **Total:** {curr} {o.get('Total')}")
+                st.caption(f"💳 Payment: {o.get('Payment')} | 🕒 {o.get('Time')}")
+            with oc3:
+                cur_status = str(o.get("Status", "Pending"))
+                if cur_status == "Pending":
+                    st.warning("🟡 COD: Needs Confirmation")
+                    if st.button("✅ Confirm COD Order", type="primary", key=f"conf_{o['_rowIndex']}", use_container_width=True):
+                        post_live_data({"sheet": "Orders", "action": "updateCell", "rowIndex": o["_rowIndex"], "colIndex": 9, "value": "Confirmed"})
+                        st.rerun()
+                    if st.button("❌ Cancel Order", key=f"canc_{o['_rowIndex']}", use_container_width=True):
+                        post_live_data({"sheet": "Orders", "action": "updateCell", "rowIndex": o["_rowIndex"], "colIndex": 9, "value": "Cancelled"})
+                        st.rerun()
+                elif cur_status == "Confirmed":
+                    st.success("🟢 Order Confirmed!")
+                    if st.button("🚚 Mark Out for Delivery", type="primary", key=f"ship_{o['_rowIndex']}", use_container_width=True):
+                        post_live_data({"sheet": "Orders", "action": "updateCell", "rowIndex": o["_rowIndex"], "colIndex": 9, "value": "Out for Delivery"})
+                        st.rerun()
                 else:
-                    col_i.write("🖼️ No Image")
-                col_d.markdown(f"**{p.get('Name')}** ({p.get('Category')})")
-                col_d.write(f"Price: **{curr} {p.get('Price')}** (Old: ~~{curr} {p.get('OldPrice')}~~) | Stock: {p.get('Stock')}")
-                col_d.caption(p.get("Desc"))
-                status = p.get("Status")
-                if status == "Approved":
-                    col_s.success("🟢 Live on Store")
-                elif status == "Pending":
-                    col_s.warning("🟡 Pending Check")
-                else:
-                    col_s.error("🔴 Rejected")
-                st.divider()
-
-    with t3:
-        confirmed_orders = [o for o in my_orders if o.get("Status") == "Confirmed"]
-        cod_pending_orders = [o for o in my_orders if o.get("Status") == "Pending"]
-        if len(confirmed_orders) > 0:
-            st.success(f"🔔 **NEW CONFIRMED ORDER:** {len(confirmed_orders)} Confirmed Order(s) ready for packing!")
-        if len(cod_pending_orders) > 0:
-            st.warning(f"📞 **ACTION REQUIRED (COD):** {len(cod_pending_orders)} Cash on Delivery Order(s) waiting for confirmation!")
-
-        st.subheader(f"🚚 Orders Received ({len(my_orders)})")
-        if len(my_orders) == 0:
-            st.info("No orders received for your shop yet.")
-        else:
-            for o in reversed(my_orders):
-                oc1, oc2, oc3 = st.columns([3, 3, 2])
-                with oc1:
-                    st.markdown(f"**Order ID:** `{o.get('OrderID')}`")
-                    st.write(f"👤 **{o.get('CustomerName')}**")
-                    st.write(f"📞 **{o.get('Phone')}** | 📍 {o.get('City')}, {o.get('Address')}")
-                with oc2:
-                    st.write(f"🛍️ **Items:** {o.get('Items')}")
-                    st.write(f"💰 **Total:** {curr} {o.get('Total')}")
-                    st.caption(f"💳 Payment: {o.get('Payment')} | 🕒 {o.get('Time')}")
-                with oc3:
-                    cur_status = str(o.get("Status", "Pending"))
-                    if cur_status == "Pending":
-                        st.warning("🟡 COD: Needs Confirmation")
-                        if st.button("✅ Confirm COD Order", type="primary", key=f"conf_{o['_rowIndex']}", use_container_width=True):
-                            post_live_data({"sheet": "Orders", "action": "updateCell", "rowIndex": o["_rowIndex"], "colIndex": 9, "value": "Confirmed"})
-                            st.rerun()
-                        if st.button("❌ Cancel Order", key=f"canc_{o['_rowIndex']}", use_container_width=True):
-                            post_live_data({"sheet": "Orders", "action": "updateCell", "rowIndex": o["_rowIndex"], "colIndex": 9, "value": "Cancelled"})
-                            st.rerun()
-                    elif cur_status == "Confirmed":
-                        st.success("🟢 Order Confirmed!")
-                        if st.button("🚚 Mark Out for Delivery", type="primary", key=f"ship_{o['_rowIndex']}", use_container_width=True):
-                            post_live_data({"sheet": "Orders", "action": "updateCell", "rowIndex": o["_rowIndex"], "colIndex": 9, "value": "Out for Delivery"})
-                            st.rerun()
-                    else:
-                        st.info(f"Status: **{cur_status}**")
-                st.divider()
-
-seller_live_sync()
+                    st.info(f"Status: **{cur_status}**")
+            st.divider()

@@ -22,7 +22,6 @@ st.markdown("""
     }
     .daraz-nav h2 { color: white !important; margin: 0 !important; font-size: 1.5rem !important; }
     .daraz-nav p { color: #FFF3EC !important; margin: 2px 0 0 0 !important; font-size: 0.85rem !important; }
-    .live-dot { height: 10px; width: 10px; background-color: #22c55e; border-radius: 50%; display: inline-block; margin-right: 6px; }
     .stButton > button { border-radius: 6px !important; font-weight: 600 !important; }
     @media (max-width: 768px) {
         .block-container { padding: 1rem 0.7rem !important; }
@@ -32,8 +31,8 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# Silent 8-second cache (No loading flicker!)
-@st.cache_data(ttl=8, show_spinner=False)
+# 100ms Instant Cache (Zero auto-reload!)
+@st.cache_data(ttl=60, show_spinner=False)
 def fetch_sheet(sheet_name):
     try:
         res = requests.get(f"{API_URL}?sheet={sheet_name}", timeout=8)
@@ -82,99 +81,100 @@ if not st.session_state.op_admin_user:
                     st.error("❌ Access Denied! Invalid Admin Credentials.")
     st.stop()
 
-# 4. Admin Header
-h1, h2 = st.columns([5.5, 1])
+# 4. Admin Header + Sync Live Button
+h1, h2, h3 = st.columns([4.8, 1.1, 1.1])
 with h1:
-    st.markdown(f'<div class="daraz-nav"><h2>🛡️ NcMart Operations & Verification Admin</h2><p><span class="live-dot"></span>Smooth Auto-Sync Live | Moderator: <b>{st.session_state.op_admin_user}</b></p></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="daraz-nav"><h2>🛡️ NcMart Operations & Verification Admin</h2><p>Moderator: <b>{st.session_state.op_admin_user}</b> | Click Sync Live to check new submissions</p></div>', unsafe_allow_html=True)
 with h2:
+    st.write("")
+    if st.button("🔄 Sync Live", type="primary", use_container_width=True):
+        st.cache_data.clear()
+        st.rerun()
+with h3:
     st.write("")
     if st.button("🚪 Logout", use_container_width=True):
         st.session_state.op_admin_user = None
         st.query_params.clear()
         st.rerun()
 
-# 5. Smooth Silent Auto-Sync Queue (No st.cache_data.clear() inside!)
-@st.fragment(run_every=8)
-def admin_live_queue():
-    data_map = fetch_all_parallel(["Settings", "Users", "Products", "Orders"])
-    settings_data = data_map["Settings"]
-    users_data = data_map["Users"]
-    products_data = data_map["Products"]
-    orders_data = data_map["Orders"]
+# 5. Fast Parallel Load (Zero Auto-Refresh!)
+data_map = fetch_all_parallel(["Settings", "Users", "Products", "Orders"])
+settings_data = data_map["Settings"]
+users_data = data_map["Users"]
+products_data = data_map["Products"]
+orders_data = data_map["Orders"]
 
-    settings_dict = {str(item["Key"]): str(item["Value"]) for item in settings_data if "Key" in item}
-    curr = settings_dict.get("currency", "Rs.")
+settings_dict = {str(item["Key"]): str(item["Value"]) for item in settings_data if "Key" in item}
+curr = settings_dict.get("currency", "Rs.")
 
-    pending_sellers = [u for u in users_data if u.get("Role") == "Seller" and u.get("Status") == "Pending"]
-    pending_prods = [p for p in products_data if p.get("Status") == "Pending"]
+pending_sellers = [u for u in users_data if u.get("Role") == "Seller" and u.get("Status") == "Pending"]
+pending_prods = [p for p in products_data if p.get("Status") == "Pending"]
 
-    tab1, tab2, tab3 = st.tabs([
-        f"🏪 Seller Verifications ({len(pending_sellers)})",
-        f"📦 Product Approvals ({len(pending_prods)})",
-        f"🚚 Order Delivery Control ({len(orders_data)})"
-    ])
+tab1, tab2, tab3 = st.tabs([
+    f"🏪 Seller Verifications ({len(pending_sellers)})",
+    f"📦 Product Approvals ({len(pending_prods)})",
+    f"🚚 Order Delivery Control ({len(orders_data)})"
+])
 
-    with tab1:
-        st.subheader("🏪 New Seller Applications")
-        if len(pending_sellers) == 0:
-            st.success("✅ No pending seller registrations right now.")
-        else:
-            for s in pending_sellers:
-                c1, c2, c3 = st.columns([3, 2, 2])
-                c1.write(f"**Shop Name:** {s.get('ShopName')} | **Username:** `{s.get('Username')}`")
-                c2.warning("⏳ Waiting for Admin Check")
-                with c3:
-                    b1, b2 = st.columns(2)
-                    if b1.button("✅ Approve", type="primary", key=f"app_sel_{s['_rowIndex']}"):
-                        post_live_data({"sheet": "Users", "action": "updateCell", "rowIndex": s["_rowIndex"], "colIndex": 5, "value": "Active"})
-                        st.rerun()
-                    if b2.button("❌ Reject", key=f"rej_sel_{s['_rowIndex']}"):
-                        post_live_data({"sheet": "Users", "action": "updateCell", "rowIndex": s["_rowIndex"], "colIndex": 5, "value": "Blocked"})
-                        st.rerun()
-                st.divider()
+with tab1:
+    st.subheader("🏪 New Seller Applications")
+    if len(pending_sellers) == 0:
+        st.success("✅ No pending seller registrations right now.")
+    else:
+        for s in pending_sellers:
+            c1, c2, c3 = st.columns([3, 2, 2])
+            c1.write(f"**Shop Name:** {s.get('ShopName')} | **Username:** `{s.get('Username')}`")
+            c2.warning("⏳ Waiting for Admin Check")
+            with c3:
+                b1, b2 = st.columns(2)
+                if b1.button("✅ Approve", type="primary", key=f"app_sel_{s['_rowIndex']}"):
+                    post_live_data({"sheet": "Users", "action": "updateCell", "rowIndex": s["_rowIndex"], "colIndex": 5, "value": "Active"})
+                    st.rerun()
+                if b2.button("❌ Reject", key=f"rej_sel_{s['_rowIndex']}"):
+                    post_live_data({"sheet": "Users", "action": "updateCell", "rowIndex": s["_rowIndex"], "colIndex": 5, "value": "Blocked"})
+                    st.rerun()
+            st.divider()
 
-    with tab2:
-        st.subheader("📦 Seller Products Waiting for Quality Check")
-        if len(pending_prods) == 0:
-            st.success("✅ All submitted products have been reviewed!")
-        else:
-            for p in pending_prods:
-                ci, cd, ca = st.columns([1.2, 3.8, 2])
-                img_src = str(p.get("Image", ""))
-                if img_src.startswith("data:image") or img_src.startswith("http"):
-                    ci.image(img_src, use_container_width=True)
-                else:
-                    ci.write("🖼️ No Image")
-                cd.markdown(f"**{p.get('Name')}** *(Seller: `{p.get('Seller')}`)*")
-                cd.write(f"Category: {p.get('Category')} | Price: **{curr} {p.get('Price')}** | Stock: {p.get('Stock')}")
-                cd.caption(p.get("Desc"))
-                with ca:
-                    if st.button("✅ Approve & Publish", type="primary", key=f"app_prd_{p['_rowIndex']}", use_container_width=True):
-                        post_live_data({"sheet": "Products", "action": "updateCell", "rowIndex": p["_rowIndex"], "colIndex": 10, "value": "Approved"})
-                        st.rerun()
-                    if st.button("❌ Reject Product", key=f"rej_prd_{p['_rowIndex']}", use_container_width=True):
-                        post_live_data({"sheet": "Products", "action": "updateCell", "rowIndex": p["_rowIndex"], "colIndex": 10, "value": "Rejected"})
-                        st.rerun()
-                st.divider()
+with tab2:
+    st.subheader("📦 Seller Products Waiting for Quality Check")
+    if len(pending_prods) == 0:
+        st.success("✅ All submitted products have been reviewed!")
+    else:
+        for p in pending_prods:
+            ci, cd, ca = st.columns([1.2, 3.8, 2])
+            img_src = str(p.get("Image", ""))
+            if img_src.startswith("data:image") or img_src.startswith("http"):
+                ci.image(img_src, use_container_width=True)
+            else:
+                ci.write("🖼️ No Image")
+            cd.markdown(f"**{p.get('Name')}** *(Seller: `{p.get('Seller')}`)*")
+            cd.write(f"Category: {p.get('Category')} | Price: **{curr} {p.get('Price')}** | Stock: {p.get('Stock')}")
+            cd.caption(p.get("Desc"))
+            with ca:
+                if st.button("✅ Approve & Publish", type="primary", key=f"app_prd_{p['_rowIndex']}", use_container_width=True):
+                    post_live_data({"sheet": "Products", "action": "updateCell", "rowIndex": p["_rowIndex"], "colIndex": 10, "value": "Approved"})
+                    st.rerun()
+                if st.button("❌ Reject Product", key=f"rej_prd_{p['_rowIndex']}", use_container_width=True):
+                    post_live_data({"sheet": "Products", "action": "updateCell", "rowIndex": p["_rowIndex"], "colIndex": 10, "value": "Rejected"})
+                    st.rerun()
+            st.divider()
 
-    with tab3:
-        st.subheader("🚚 Customer Orders & Delivery Status")
-        if len(orders_data) == 0:
-            st.info("No customer orders yet.")
-        else:
-            for o in reversed(orders_data):
-                o1, o2, o3 = st.columns([3, 3, 2])
-                o1.write(f"**ID:** `{o.get('OrderID')}` | **{o.get('CustomerName')}** ({o.get('Phone')})")
-                o1.caption(f"📍 {o.get('City')} - {o.get('Address')}")
-                o2.write(f"🛍️ {o.get('Items')}")
-                o2.write(f"💰 **{curr} {o.get('Total')}** ({o.get('Payment')})")
-                with o3:
-                    statuses = ["Pending", "Confirmed", "Out for Delivery", "Delivered", "Cancelled"]
-                    cur_st = o.get("Status") if o.get("Status") in statuses else "Pending"
-                    new_st = st.selectbox("Status", statuses, index=statuses.index(cur_st), key=f"ord_{o['_rowIndex']}")
-                    if new_st != cur_st:
-                        post_live_data({"sheet": "Orders", "action": "updateCell", "rowIndex": o["_rowIndex"], "colIndex": 9, "value": new_st})
-                        st.rerun()
-                st.divider()
-
-admin_live_queue()
+with tab3:
+    st.subheader("🚚 Customer Orders & Delivery Status")
+    if len(orders_data) == 0:
+        st.info("No customer orders yet.")
+    else:
+        for o in reversed(orders_data):
+            o1, o2, o3 = st.columns([3, 3, 2])
+            o1.write(f"**ID:** `{o.get('OrderID')}` | **{o.get('CustomerName')}** ({o.get('Phone')})")
+            o1.caption(f"📍 {o.get('City')} - {o.get('Address')}")
+            o2.write(f"🛍️ {o.get('Items')}")
+            o2.write(f"💰 **{curr} {o.get('Total')}** ({o.get('Payment')})")
+            with o3:
+                statuses = ["Pending", "Confirmed", "Out for Delivery", "Delivered", "Cancelled"]
+                cur_st = o.get("Status") if o.get("Status") in statuses else "Pending"
+                new_st = st.selectbox("Status", statuses, index=statuses.index(cur_st), key=f"ord_{o['_rowIndex']}")
+                if new_st != cur_st:
+                    post_live_data({"sheet": "Orders", "action": "updateCell", "rowIndex": o["_rowIndex"], "colIndex": 9, "value": new_st})
+                    st.rerun()
+            st.divider()

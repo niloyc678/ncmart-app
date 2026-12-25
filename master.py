@@ -25,7 +25,6 @@ st.markdown("""
     }
     .daraz-nav h2 { color: white !important; margin: 0 !important; font-size: 1.5rem !important; }
     .daraz-nav p { color: #FFF3EC !important; margin: 2px 0 0 0 !important; font-size: 0.85rem !important; }
-    .live-dot { height: 10px; width: 10px; background-color: #22c55e; border-radius: 50%; display: inline-block; margin-right: 6px; }
     .stButton > button { border-radius: 6px !important; font-weight: 600 !important; }
     div[data-testid="stMetric"] {
         background: #FFF8F5;
@@ -41,8 +40,8 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# Silent 8-second cache (No loading flicker!)
-@st.cache_data(ttl=8, show_spinner=False)
+# 100ms Instant Cache (No background auto-reload!)
+@st.cache_data(ttl=60, show_spinner=False)
 def fetch_sheet(sheet_name):
     try:
         res = requests.get(f"{API_URL}?sheet={sheet_name}", timeout=8)
@@ -98,199 +97,200 @@ if not st.session_state.master_logged_in:
                     st.error("❌ Invalid Master Admin Credentials!")
     st.stop()
 
-# 4. Header & Logout
-h1, h2 = st.columns([5.5, 1])
+# 4. Header, Sync & Logout
+h1, h2, h3 = st.columns([4.8, 1.1, 1.1])
 with h1:
-    st.markdown('<div class="daraz-nav"><h2>👑 NcMart Master Admin HQ</h2><p><span class="live-dot"></span>Smooth Real-Time Sync Active</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="daraz-nav"><h2>👑 NcMart Master Admin HQ</h2><p>Fast Control Center | Click Sync Live for instant updates</p></div>', unsafe_allow_html=True)
 with h2:
+    st.write("")
+    if st.button("🔄 Sync Live", type="primary", use_container_width=True):
+        st.cache_data.clear()
+        st.rerun()
+with h3:
     st.write("")
     if st.button("🚪 Logout", use_container_width=True):
         st.session_state.master_logged_in = False
         st.query_params.clear()
         st.rerun()
 
-# 5. Smooth Silent Auto-Sync Fragment (No st.cache_data.clear() inside!)
-@st.fragment(run_every=8)
-def master_live_dashboard():
-    data_map = fetch_all_parallel(["Settings", "Users", "Products", "Orders", "PaymentMethods"])
-    settings_data = data_map["Settings"]
-    users_data = data_map["Users"]
-    products_data = data_map["Products"]
-    orders_data = data_map["Orders"]
-    payments_data = data_map["PaymentMethods"]
+# 5. Fast Parallel Load (Zero Auto-Refresh!)
+data_map = fetch_all_parallel(["Settings", "Users", "Products", "Orders", "PaymentMethods"])
+settings_data = data_map["Settings"]
+users_data = data_map["Users"]
+products_data = data_map["Products"]
+orders_data = data_map["Orders"]
+payments_data = data_map["PaymentMethods"]
 
-    settings_dict = {str(item["Key"]): str(item["Value"]) for item in settings_data if "Key" in item}
-    curr = settings_dict.get("currency", "Rs.")
-    default_country = settings_dict.get("default_payment_country", "Nepal")
+settings_dict = {str(item["Key"]): str(item["Value"]) for item in settings_data if "Key" in item}
+curr = settings_dict.get("currency", "Rs.")
+default_country = settings_dict.get("default_payment_country", "Nepal")
 
-    m1, m2, m3, m4 = st.columns(4)
-    total_rev = sum(float(o.get("Total", 0)) for o in orders_data if str(o.get("Total", "")).replace('.','',1).isdigit())
-    m1.metric("👥 Staff & Sellers", len(users_data))
-    m2.metric("📦 Total Products", len(products_data))
-    m3.metric("🏦 Saved Accounts", len(payments_data))
-    m4.metric("💰 Total Sales", f"{curr} {total_rev:,.0f}")
+m1, m2, m3, m4 = st.columns(4)
+total_rev = sum(float(o.get("Total", 0)) for o in orders_data if str(o.get("Total", "")).replace('.','',1).isdigit())
+m1.metric("👥 Staff & Sellers", len(users_data))
+m2.metric("📦 Total Products", len(products_data))
+m3.metric("🏦 Saved Accounts", len(payments_data))
+m4.metric("💰 Total Sales", f"{curr} {total_rev:,.0f}")
+
+st.divider()
+
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    "🏦 Account Details",
+    "💱 Global Currency",
+    "🚚 Delivery Settings",
+    "👥 Sellers & Admins",
+    "📊 Live Overview"
+])
+
+with tab1:
+    ac_col1, ac_col2 = st.columns([1.6, 2.4])
+    with ac_col1:
+        st.markdown("### ➕ Add New Account")
+        with st.form("add_account_form", clear_on_submit=True):
+            acc_country = st.selectbox("Select Country *", ["Nepal", "India", "Bangladesh", "USA / International", "UAE", "UK"])
+            acc_method = st.text_input("Payment Method Name *", placeholder="e.g., eSewa, Khalti, Bank Transfer")
+            acc_info = st.text_area("Account / UPI / Bank Details *", placeholder="e.g., Account Name: NC | eSewa ID: 98XXXXXXXX")
+            acc_qr = st.file_uploader("Upload QR Code Photo (Optional)", type=["jpg", "jpeg", "png", "webp"])
+            if st.form_submit_button("💾 Save to Account Details", type="primary", use_container_width=True):
+                if not acc_method.strip() or not acc_info.strip():
+                    st.error("⚠️ Payment Method Name and Account Details are required!")
+                else:
+                    qr_str = process_qr_image(acc_qr) if acc_qr is not None else ""
+                    if post_live_data({"sheet": "PaymentMethods", "action": "add", "row": [acc_country, acc_method.strip(), acc_info.strip(), qr_str, "No", "Active"]}):
+                        st.success(f"🎉 **{acc_method} ({acc_country})** added!")
+                        st.rerun()
+
+    with ac_col2:
+        st.markdown("### 📋 Your Saved Accounts by Country")
+        if len(payments_data) == 0:
+            st.info("No accounts added yet.")
+        else:
+            saved_countries = sorted(list(set(str(p.get("Country")) for p in payments_data if p.get("Country"))))
+            for c_name in saved_countries:
+                st.markdown(f"#### 🌍 {c_name}")
+                c_accounts = [p for p in payments_data if str(p.get("Country")) == c_name]
+                for pm in c_accounts:
+                    p1, p2, p3, p4 = st.columns([1.2, 3, 1.5, 1])
+                    qr_val = str(pm.get("QR_Image", ""))
+                    if qr_val.startswith("data:image") or qr_val.startswith("http"):
+                        p1.image(qr_val, use_container_width=True)
+                    else:
+                        p1.write("💳 No QR")
+                    p2.markdown(f"**{pm.get('MethodName')}**")
+                    p2.caption(pm.get("AccountDetails"))
+                    p3.write("🟢 Active" if pm.get("Status") == "Active" else "⚪ Off")
+                    if p4.button("🗑️", key=f"del_acc_{pm['_rowIndex']}"):
+                        post_live_data({"sheet": "PaymentMethods", "action": "deleteRow", "rowIndex": pm["_rowIndex"]})
+                        st.rerun()
+                st.divider()
+
+with tab2:
+    st.subheader("💱 1. Store Currency Setting")
+    curr_row = next((s for s in settings_data if str(s.get("Key")) == "currency"), None)
+    cur_options = ["Rs.", "₹", "৳", "$", "€", "£"]
+    c_sel1, c_sel2 = st.columns([2.5, 1.5])
+    with c_sel1:
+        selected_curr = st.selectbox("Select Active Store Currency:", cur_options, index=cur_options.index(curr) if curr in cur_options else 0)
+    with c_sel2:
+        st.write("")
+        st.write("")
+        if st.button("💾 Update Currency", type="primary", use_container_width=True):
+            if curr_row:
+                post_live_data({"sheet": "Settings", "action": "updateCell", "rowIndex": curr_row["_rowIndex"], "colIndex": 2, "value": selected_curr})
+            else:
+                post_live_data({"sheet": "Settings", "action": "add", "row": ["currency", selected_curr]})
+            st.rerun()
 
     st.divider()
-
-    tab1, tab2, tab3, tab4, tab5 = st.tabs([
-        "🏦 Account Details",
-        "💱 Global Currency",
-        "🚚 Delivery Settings",
-        "👥 Sellers & Admins",
-        "📊 Live Overview"
-    ])
-
-    with tab1:
-        ac_col1, ac_col2 = st.columns([1.6, 2.4])
-        with ac_col1:
-            st.markdown("### ➕ Add New Account")
-            with st.form("add_account_form", clear_on_submit=True):
-                acc_country = st.selectbox("Select Country *", ["Nepal", "India", "Bangladesh", "USA / International", "UAE", "UK"])
-                acc_method = st.text_input("Payment Method Name *", placeholder="e.g., eSewa, Khalti, Bank Transfer")
-                acc_info = st.text_area("Account / UPI / Bank Details *", placeholder="e.g., Account Name: NC | eSewa ID: 98XXXXXXXX")
-                acc_qr = st.file_uploader("Upload QR Code Photo (Optional)", type=["jpg", "jpeg", "png", "webp"])
-                if st.form_submit_button("💾 Save to Account Details", type="primary", use_container_width=True):
-                    if not acc_method.strip() or not acc_info.strip():
-                        st.error("⚠️ Payment Method Name and Account Details are required!")
-                    else:
-                        qr_str = process_qr_image(acc_qr) if acc_qr is not None else ""
-                        if post_live_data({"sheet": "PaymentMethods", "action": "add", "row": [acc_country, acc_method.strip(), acc_info.strip(), qr_str, "No", "Active"]}):
-                            st.success(f"🎉 **{acc_method} ({acc_country})** added!")
-                            st.rerun()
-
-        with ac_col2:
-            st.markdown("### 📋 Your Saved Accounts by Country")
-            if len(payments_data) == 0:
-                st.info("No accounts added yet.")
-            else:
-                saved_countries = sorted(list(set(str(p.get("Country")) for p in payments_data if p.get("Country"))))
-                for c_name in saved_countries:
-                    st.markdown(f"#### 🌍 {c_name}")
-                    c_accounts = [p for p in payments_data if str(p.get("Country")) == c_name]
-                    for pm in c_accounts:
-                        p1, p2, p3, p4 = st.columns([1.2, 3, 1.5, 1])
-                        qr_val = str(pm.get("QR_Image", ""))
-                        if qr_val.startswith("data:image") or qr_val.startswith("http"):
-                            p1.image(qr_val, use_container_width=True)
-                        else:
-                            p1.write("💳 No QR")
-                        p2.markdown(f"**{pm.get('MethodName')}**")
-                        p2.caption(pm.get("AccountDetails"))
-                        p3.write("🟢 Active" if pm.get("Status") == "Active" else "⚪ Off")
-                        if p4.button("🗑️", key=f"del_acc_{pm['_rowIndex']}"):
-                            post_live_data({"sheet": "PaymentMethods", "action": "deleteRow", "rowIndex": pm["_rowIndex"]})
-                            st.rerun()
-                    st.divider()
-
-    with tab2:
-        st.subheader("💱 1. Store Currency Setting")
-        curr_row = next((s for s in settings_data if str(s.get("Key")) == "currency"), None)
-        cur_options = ["Rs.", "₹", "৳", "$", "€", "£"]
-        c_sel1, c_sel2 = st.columns([2.5, 1.5])
-        with c_sel1:
-            selected_curr = st.selectbox("Select Active Store Currency:", cur_options, index=cur_options.index(curr) if curr in cur_options else 0)
-        with c_sel2:
-            st.write("")
-            st.write("")
-            if st.button("💾 Update Currency", type="primary", use_container_width=True):
-                if curr_row:
-                    post_live_data({"sheet": "Settings", "action": "updateCell", "rowIndex": curr_row["_rowIndex"], "colIndex": 2, "value": selected_curr})
-                else:
-                    post_live_data({"sheet": "Settings", "action": "add", "row": ["currency", selected_curr]})
-                st.rerun()
-
-        st.divider()
-        st.subheader("🌍 2. Default Country & Auto-Loaded Payment Methods")
-        all_countries = ["Nepal", "India", "Bangladesh", "USA / International", "UAE", "UK"]
-        dc1, dc2 = st.columns([2.5, 1.5])
-        with dc1:
-            chosen_country = st.selectbox("Select Default Country:", all_countries, index=all_countries.index(default_country) if default_country in all_countries else 0)
-        with dc2:
-            st.write("")
-            st.write("")
-            if chosen_country == default_country:
-                st.success(f"⭐ **{chosen_country}** is Active Default")
-            else:
-                if st.button(f"⭐ Set {chosen_country} as Default", type="primary", use_container_width=True):
-                    def_row = next((s for s in settings_data if str(s.get("Key")) == "default_payment_country"), None)
-                    if def_row:
-                        post_live_data({"sheet": "Settings", "action": "updateCell", "rowIndex": def_row["_rowIndex"], "colIndex": 2, "value": chosen_country})
-                    else:
-                        post_live_data({"sheet": "Settings", "action": "add", "row": ["default_payment_country", chosen_country]})
-                    st.rerun()
-
-        country_methods = [pm for pm in payments_data if str(pm.get("Country")) == chosen_country]
-        if len(country_methods) == 0:
-            st.warning(f"⚠️ No accounts saved for **{chosen_country}** yet!")
+    st.subheader("🌍 2. Default Country & Auto-Loaded Payment Methods")
+    all_countries = ["Nepal", "India", "Bangladesh", "USA / International", "UAE", "UK"]
+    dc1, dc2 = st.columns([2.5, 1.5])
+    with dc1:
+        chosen_country = st.selectbox("Select Default Country:", all_countries, index=all_countries.index(default_country) if default_country in all_countries else 0)
+    with dc2:
+        st.write("")
+        st.write("")
+        if chosen_country == default_country:
+            st.success(f"⭐ **{chosen_country}** is Active Default")
         else:
-            for pm in country_methods:
-                mc1, mc2, mc3 = st.columns([3, 3, 2])
-                is_on = (pm.get("Status") == "Active")
-                checked = mc1.checkbox(f"**{pm.get('MethodName')}**", value=is_on, key=f"auto_chk_{pm['_rowIndex']}")
-                mc2.caption(f"Account: {pm.get('AccountDetails')}")
-                if checked != is_on:
-                    new_status = "Active" if checked else "Inactive"
-                    post_live_data({"sheet": "PaymentMethods", "action": "updateCell", "rowIndex": pm["_rowIndex"], "colIndex": 6, "value": new_status})
-                    st.rerun()
-                mc3.write("🟢 Showing on Consumer Site" if is_on else "⚪ Hidden")
-                st.divider()
-
-    with tab3:
-        st.subheader("🚚 Store Delivery Charge & Free Shipping Rules")
-        del_charge_row = next((s for s in settings_data if str(s.get("Key")) == "delivery_charge"), None)
-        free_lim_row = next((s for s in settings_data if str(s.get("Key")) == "free_delivery_limit"), None)
-        cur_del = int(float(del_charge_row["Value"])) if del_charge_row else 100
-        cur_free = int(float(free_lim_row["Value"])) if free_lim_row else 2000
-        with st.form("delivery_settings_form"):
-            d1, d2 = st.columns(2)
-            new_del_charge = d1.number_input(f"Standard Delivery Charge ({curr})", min_value=0, value=cur_del, step=10)
-            new_free_limit = d2.number_input(f"Minimum Order for FREE Delivery ({curr})", min_value=0, value=cur_free, step=100)
-            if st.form_submit_button("💾 Save Delivery Settings", type="primary", use_container_width=True):
-                if del_charge_row:
-                    post_live_data({"sheet": "Settings", "action": "updateCell", "rowIndex": del_charge_row["_rowIndex"], "colIndex": 2, "value": str(new_del_charge)})
+            if st.button(f"⭐ Set {chosen_country} as Default", type="primary", use_container_width=True):
+                def_row = next((s for s in settings_data if str(s.get("Key")) == "default_payment_country"), None)
+                if def_row:
+                    post_live_data({"sheet": "Settings", "action": "updateCell", "rowIndex": def_row["_rowIndex"], "colIndex": 2, "value": chosen_country})
                 else:
-                    post_live_data({"sheet": "Settings", "action": "add", "row": ["delivery_charge", str(new_del_charge)]})
-                if free_lim_row:
-                    post_live_data({"sheet": "Settings", "action": "updateCell", "rowIndex": free_lim_row["_rowIndex"], "colIndex": 2, "value": str(new_free_limit)})
-                else:
-                    post_live_data({"sheet": "Settings", "action": "add", "row": ["free_delivery_limit", str(new_free_limit)]})
+                    post_live_data({"sheet": "Settings", "action": "add", "row": ["default_payment_country", chosen_country]})
                 st.rerun()
 
-    with tab4:
-        col_add, col_list = st.columns([1.5, 2.5])
-        with col_add:
-            st.subheader("➕ Add Seller or Admin")
-            with st.form("create_user_form", clear_on_submit=True):
-                new_user = st.text_input("Username *")
-                new_pass = st.text_input("Password *")
-                new_role = st.selectbox("Select Role *", ["Seller", "Admin"])
-                new_shop = st.text_input("Shop Name / Department *")
-                if st.form_submit_button("✅ Create Account", type="primary", use_container_width=True):
-                    if new_user and new_pass and new_shop:
-                        if not any(str(u.get("Username")) == new_user for u in users_data):
-                            post_live_data({"sheet": "Users", "action": "add", "row": [new_user, new_pass, new_role, new_shop, "Active"]})
-                            st.rerun()
-                        else:
-                            st.error("❌ Username exists!")
-        with col_list:
-            st.subheader("📋 Registered Sellers & Admins")
-            for u in users_data:
-                u1, u2, u3, u4 = st.columns([2, 2, 2, 2])
-                u1.write(f"**{u.get('Username')}** ({u.get('Role')})")
-                u2.write(f"🏪 {u.get('ShopName')}")
-                u3.write(f"Status: **{u.get('Status')}**")
-                with u4:
-                    if u.get("Role") != "MasterAdmin":
-                        new_st = "Blocked" if u.get("Status") == "Active" else "Active"
-                        if st.button("🚫 Block" if u.get("Status") == "Active" else "✅ Activate", key=f"usr_{u.get('Username')}"):
-                            post_live_data({"sheet": "Users", "action": "updateCell", "rowIndex": u["_rowIndex"], "colIndex": 5, "value": new_st})
-                            st.rerun()
-                st.divider()
+    country_methods = [pm for pm in payments_data if str(pm.get("Country")) == chosen_country]
+    if len(country_methods) == 0:
+        st.warning(f"⚠️ No accounts saved for **{chosen_country}** yet!")
+    else:
+        for pm in country_methods:
+            mc1, mc2, mc3 = st.columns([3, 3, 2])
+            is_on = (pm.get("Status") == "Active")
+            checked = mc1.checkbox(f"**{pm.get('MethodName')}**", value=is_on, key=f"auto_chk_{pm['_rowIndex']}")
+            mc2.caption(f"Account: {pm.get('AccountDetails')}")
+            if checked != is_on:
+                new_status = "Active" if checked else "Inactive"
+                post_live_data({"sheet": "PaymentMethods", "action": "updateCell", "rowIndex": pm["_rowIndex"], "colIndex": 6, "value": new_status})
+                st.rerun()
+            mc3.write("🟢 Showing on Consumer Site" if is_on else "⚪ Hidden")
+            st.divider()
 
-    with tab5:
-        st.subheader("📦 All Products")
-        st.dataframe(products_data, use_container_width=True)
-        st.subheader("🚚 All Orders")
-        st.dataframe(orders_data, use_container_width=True)
+with tab3:
+    st.subheader("🚚 Store Delivery Charge & Free Shipping Rules")
+    del_charge_row = next((s for s in settings_data if str(s.get("Key")) == "delivery_charge"), None)
+    free_lim_row = next((s for s in settings_data if str(s.get("Key")) == "free_delivery_limit"), None)
+    cur_del = int(float(del_charge_row["Value"])) if del_charge_row else 100
+    cur_free = int(float(free_lim_row["Value"])) if free_lim_row else 2000
+    with st.form("delivery_settings_form"):
+        d1, d2 = st.columns(2)
+        new_del_charge = d1.number_input(f"Standard Delivery Charge ({curr})", min_value=0, value=cur_del, step=10)
+        new_free_limit = d2.number_input(f"Minimum Order for FREE Delivery ({curr})", min_value=0, value=cur_free, step=100)
+        if st.form_submit_button("💾 Save Delivery Settings", type="primary", use_container_width=True):
+            if del_charge_row:
+                post_live_data({"sheet": "Settings", "action": "updateCell", "rowIndex": del_charge_row["_rowIndex"], "colIndex": 2, "value": str(new_del_charge)})
+            else:
+                post_live_data({"sheet": "Settings", "action": "add", "row": ["delivery_charge", str(new_del_charge)]})
+            if free_lim_row:
+                post_live_data({"sheet": "Settings", "action": "updateCell", "rowIndex": free_lim_row["_rowIndex"], "colIndex": 2, "value": str(new_free_limit)})
+            else:
+                post_live_data({"sheet": "Settings", "action": "add", "row": ["free_delivery_limit", str(new_free_limit)]})
+            st.rerun()
 
-master_live_dashboard()
+with tab4:
+    col_add, col_list = st.columns([1.5, 2.5])
+    with col_add:
+        st.subheader("➕ Add Seller or Admin")
+        with st.form("create_user_form", clear_on_submit=True):
+            new_user = st.text_input("Username *")
+            new_pass = st.text_input("Password *")
+            new_role = st.selectbox("Select Role *", ["Seller", "Admin"])
+            new_shop = st.text_input("Shop Name / Department *")
+            if st.form_submit_button("✅ Create Account", type="primary", use_container_width=True):
+                if new_user and new_pass and new_shop:
+                    if not any(str(u.get("Username")) == new_user for u in users_data):
+                        post_live_data({"sheet": "Users", "action": "add", "row": [new_user, new_pass, new_role, new_shop, "Active"]})
+                        st.rerun()
+                    else:
+                        st.error("❌ Username exists!")
+    with col_list:
+        st.subheader("📋 Registered Sellers & Admins")
+        for u in users_data:
+            u1, u2, u3, u4 = st.columns([2, 2, 2, 2])
+            u1.write(f"**{u.get('Username')}** ({u.get('Role')})")
+            u2.write(f"🏪 {u.get('ShopName')}")
+            u3.write(f"Status: **{u.get('Status')}**")
+            with u4:
+                if u.get("Role") != "MasterAdmin":
+                    new_st = "Blocked" if u.get("Status") == "Active" else "Active"
+                    if st.button("🚫 Block" if u.get("Status") == "Active" else "✅ Activate", key=f"usr_{u.get('Username')}"):
+                        post_live_data({"sheet": "Users", "action": "updateCell", "rowIndex": u["_rowIndex"], "colIndex": 5, "value": new_st})
+                        st.rerun()
+            st.divider()
+
+with tab5:
+    st.subheader("📦 All Products")
+    st.dataframe(products_data, use_container_width=True)
+    st.subheader("🚚 All Orders")
+    st.dataframe(orders_data, use_container_width=True)

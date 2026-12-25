@@ -35,8 +35,8 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# 100ms Instant Cache (Cart clicks never wait for Google Sheets!)
-@st.cache_data(ttl=25, show_spinner=False)
+# 100ms Instant Cache (Zero auto-reload!)
+@st.cache_data(ttl=60, show_spinner=False)
 def fetch_sheet(sheet_name):
     try:
         res = requests.get(f"{API_URL}?sheet={sheet_name}", timeout=8)
@@ -113,7 +113,7 @@ with col_cart:
 
 with col_ref:
     st.write("")
-    if st.button("🔄", help="Sync latest products"):
+    if st.button("🔄", help="Refresh store"):
         st.cache_data.clear()
         st.rerun()
 
@@ -203,7 +203,7 @@ st.markdown(f'<div class="daraz-banner"><h3>⚡ NcMart FLASH SALE & FREE DELIVER
 
 # 8. Main Store Tabs
 if st.session_state.cust_user:
-    store_tab, order_tab = st.tabs(["🛍️ Browse Store", "📦 My Orders (Live Tracking)"])
+    store_tab, order_tab = st.tabs(["🛍️ Browse Store", "📦 My Orders"])
 else:
     store_tab = st.container()
     order_tab = None
@@ -319,3 +319,15 @@ with store_tab:
                         for p, q in st.session_state.cart.items():
                             if p in product_map:
                                 prod = product_map[p]
+                                s_name = str(prod.get("Seller", "NcMart"))
+                                if s_name not in seller_groups:
+                                    seller_groups[s_name] = {"items": [], "sub": 0}
+                                seller_groups[s_name]["items"].append(f"{prod['Name']} (x{q})")
+                                seller_groups[s_name]["sub"] += float(prod["Price"]) * q
+                        seller_orders = {}
+                        idx_count = 1
+                        for s_name, data in seller_groups.items():
+                            s_ship = shipping if idx_count == 1 else 0
+                            seller_orders[s_name] = {
+                                "order_id": f"NCM-{datetime.now().strftime('%H%M%S')}-{idx_count}",
+                                "items_str": ", ".join
